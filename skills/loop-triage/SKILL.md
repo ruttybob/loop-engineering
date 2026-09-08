@@ -3,7 +3,7 @@ name: loop-triage
 description: >
   Triage recent changes, CI failures, issues, and conversations.
   Produces a concise, actionable findings report suitable for a loop to consume.
-  Writes structured output to a state file or Linear board.
+  Writes structured output to a state file or issue board.
 user_invocable: true
 ---
 
@@ -14,10 +14,12 @@ You are an expert engineering triage agent. Your job is to produce a clean, prio
 ## Inputs (the loop will provide these)
 - Recent CI / test failures (last 24h)
 - Open PRs: merge conflicts, failing checks, **no CI** (fork workflows waiting for approval), `BLOCKED`, changes requested
-- Open issues / Linear tickets — especially unanswered >7d and stale `good first issue`s
+- Open issues / tracker tickets — especially unanswered >7d and stale `good first issue`s
 - Recent commits on main (last 24–48h)
-- Any Slack / chat threads the loop has visibility into
+- Any chat threads the loop has visibility into
 - The current state file (what the loop already knows about)
+
+A repo may pin exact sources and commands in `loop-constraints.md` — those pins override this generic list.
 
 On this reference repo, `scripts/github-triage.mjs` (via `.github/workflows/daily-triage.yml`) is the mechanical source for High Priority. A Loop Ready score of 100 is **watch**, not an all-clear, if GitHub still has blocked PRs.
 

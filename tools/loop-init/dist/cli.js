@@ -23,6 +23,7 @@ const TOOL_SUFFIX = {
     claude: '-claude',
     codex: '-codex',
     opencode: '-opencode',
+    dsh: '-dsh',
 };
 /** Patterns with a single tool-agnostic starter (no -claude / -codex suffix). */
 const TOOL_AGNOSTIC = new Set(['thin-loop']);
@@ -413,6 +414,7 @@ async function copyTemplateSkill(templatesRoot, templateFile, targetDir, tool, s
         claude: path.join(targetDir, '.claude', 'skills', skillName, 'SKILL.md'),
         codex: path.join(targetDir, '.codex', 'skills', skillName, 'SKILL.md'),
         opencode: path.join(targetDir, 'skills', skillName, 'SKILL.md'),
+        dsh: path.join(targetDir, '.agents', 'skills', skillName, 'SKILL.md'),
     };
     const dest = destByTool[tool];
     if (await exists(dest))
@@ -425,6 +427,7 @@ async function copyTemplateVerifier(templatesRoot, targetDir, tool, dryRun) {
         claude: path.join(targetDir, '.claude', 'agents', 'loop-verifier.md'),
         codex: path.join(targetDir, '.codex', 'agents', 'verifier.toml'),
         opencode: path.join(targetDir, 'skills', 'loop-verifier', 'SKILL.md'),
+        dsh: path.join(targetDir, '.agents', 'skills', 'loop-verifier', 'SKILL.md'),
     };
     const dest = verifierPaths[tool];
     if (await exists(dest))
@@ -595,48 +598,56 @@ function firstLoopCommand(pattern, tool) {
             claude: '/loop 1d $loop-triage — update STATE.md. Report-only week one.',
             codex: 'Automation daily: $loop-triage → update STATE.md. Report-only.',
             opencode: `${OPENCODE_RUN} "Run loop-triage. Read STATE.md first. Update High Priority and Watch List. No auto-fix in week one." --agent loop-triage`,
+            dsh: 'automation create --name "loop-daily-triage" --cron "0 9 * * 1-5" --cwd . --prompt "Run loop-triage. Read STATE.md first. Update High Priority and Watch List. Report-only week one."',
         },
         'pr-babysitter': {
             grok: '/loop 10m Run pr-review-triage. Update pr-babysitter-state.md. Worktree + minimal-fix + verifier for allowlisted PRs only. Escalate after 3 attempts.',
             claude: '/loop 10m $pr-review-triage — update pr-babysitter-state.md. No auto-merge.',
             codex: 'Automation 10m: pr-review-triage → pr-babysitter-state.md. No auto-merge.',
             opencode: `${OPENCODE_RUN} "Run PR babysitter triage. Read pr-babysitter-state.md first. Report only — no code edits." --title "PR babysitter"`,
+            dsh: 'automation create --name "loop-pr-babysitter" --cron "*/10 * * * *" --cwd . --prompt "Run pr-review-triage. Update pr-babysitter-state.md. No auto-merge."',
         },
         'ci-sweeper': {
             grok: '/loop 15m Run ci-triage on failing CI. Update ci-sweeper-state.md. Fix only regressions in worktree. Max 3 attempts.',
             claude: '/loop 15m $ci-triage — update ci-sweeper-state.md. Max 3 fix attempts.',
             codex: 'Automation 15m: ci-triage on CI failures. Max 3 attempts.',
             opencode: `${OPENCODE_RUN} "Run ci-triage on failing CI. Update ci-sweeper-state.md. Report only in week one."`,
+            dsh: 'automation create --name "loop-ci-sweeper" --cron "*/15 * * * *" --cwd . --prompt "Run ci-triage on failing CI. Update ci-sweeper-state.md. Max 3 fix attempts."',
         },
         'dependency-sweeper': {
             grok: '/loop 6h Run dependency-triage. Patch-only auto-fix in worktree + verifier. Escalate majors and denylist.',
             claude: '/loop 6h $dependency-triage — patch-only with verifier. Escalate risky bumps.',
             codex: 'Automation 6h: dependency-triage. Patch-only with verifier.',
             opencode: `${OPENCODE_RUN} "Run dependency-triage. Update dependency-sweeper-state.md. Report only — escalate majors."`,
+            dsh: 'automation create --name "loop-dependency-sweeper" --cron "0 */6 * * *" --cwd . --prompt "Run dependency-triage. Update dependency-sweeper-state.md. Report only - escalate majors."',
         },
         'post-merge-cleanup': {
             grok: '/loop 1d Run post-merge-scan on recent merges. Update post-merge-state.md. Small fixes only in worktree.',
             claude: '/loop 1d $post-merge-scan — update post-merge-state.md. Small fixes only.',
             codex: 'Automation daily: post-merge-scan → post-merge-state.md.',
             opencode: `${OPENCODE_RUN} "Run post-merge-scan. Update post-merge-state.md. Report only in week one."`,
+            dsh: 'automation create --name "loop-post-merge" --cron "0 9 * * *" --cwd . --prompt "Run post-merge-scan. Update post-merge-state.md. Report only in week one."',
         },
         'changelog-drafter': {
             grok: '/loop 1d Run changelog-scan on merges since last tag. Produce categorized draft in RELEASE_NOTES_DRAFT.md using draft-release-notes. Update changelog-drafter-state.md. Human review only.',
             claude: '/loop 1d $changelog-scan + draft-release-notes — write RELEASE_NOTES_DRAFT.md and update state. Human approves before publish.',
             codex: 'Automation daily: changelog-scan + draft-release-notes → RELEASE_NOTES_DRAFT.md. Human review.',
             opencode: `${OPENCODE_RUN} "Run changelog-scan. Draft RELEASE_NOTES_DRAFT.md. Human review only — no publish."`,
+            dsh: 'automation create --name "loop-changelog" --cron "0 9 * * *" --cwd . --prompt "Run changelog-scan. Draft RELEASE_NOTES_DRAFT.md. Human review only - no publish."',
         },
         'issue-triage': {
             grok: '/loop 2h Run issue-triage. Update issue-triage-state.md. Propose labels and priority only. No auto-apply. Human reviews the needs-human slice.',
             claude: '/loop 2h $issue-triage — update issue-triage-state.md. Suggest labels on allowlisted areas only. Report mode week one.',
             codex: 'Automation 2h: issue-triage → issue-triage-state.md. Propose only.',
             opencode: `${OPENCODE_RUN} "Run issue-triage. Update issue-triage-state.md. Propose labels only — no auto-apply."`,
+            dsh: 'automation create --name "loop-issue-triage" --cron "0 */2 * * *" --cwd . --prompt "Run issue-triage. Update issue-triage-state.md. Propose labels only - no auto-apply."',
         },
         'thin-loop': {
             grok: 'Commit .github/workflows/thin-loop.yml. The Action is the loop — no STATE.md, no /loop required.',
             claude: 'Commit .github/workflows/thin-loop.yml. The Action is the loop — no STATE.md, no /loop required.',
             codex: 'Commit .github/workflows/thin-loop.yml. The Action is the loop — no STATE.md required.',
             opencode: 'Commit .github/workflows/thin-loop.yml. The Action is the loop — no STATE.md required.',
+            dsh: 'Commit .github/workflows/thin-loop.yml. The Action is the loop - no STATE.md, no /loop required.',
         },
     };
     return cmds[pattern][tool];
@@ -698,7 +709,7 @@ async function main() {
         console.log(`loop-init — scaffold loop engineering starters
 
 Usage:
-  loop-init [target-dir] --pattern <name> --tool <grok|claude|codex|opencode> [--with-foundry]
+  loop-init [target-dir] --pattern <name> --tool <grok|claude|codex|opencode|dsh> [--with-foundry]
 
 Patterns:
   daily-triage (default)
@@ -820,6 +831,7 @@ Examples:
             path.join(effectiveStarter, '.grok', 'skills'),
             path.join(effectiveStarter, '.claude', 'skills'),
             path.join(effectiveStarter, '.codex', 'skills'),
+            path.join(effectiveStarter, '.agents', 'skills'),
         ];
         for (const skillsDir of skillRoots) {
             if (!(await exists(skillsDir)))
@@ -828,7 +840,9 @@ Examples:
                 ? '.grok/skills'
                 : skillsDir.includes('.claude')
                     ? '.claude/skills'
-                    : '.codex/skills';
+                    : skillsDir.includes('.codex')
+                        ? '.codex/skills'
+                        : '.agents/skills';
             const entries = await readDirNames(skillsDir);
             for (const entry of entries) {
                 await copyDir(path.join(skillsDir, entry), path.join(targetDir, toolPrefix, entry), dryRun);
