@@ -1,0 +1,426 @@
+# Spec: `looping` — станок воркеров DSH
+
+Статус: draft v2 (2026-09-14). **L2 включён в v1.** Ждёт ревью.
+Источник решений — grilling-сессия + четыре разведки по харнессу (профили/пресеты, tools, размещение профилей,
+sandbox/approval/hooks). `PLAN.md` в этом каталоге — ранняя версия замысла; его ревизия делается отдельным коммитом.
+
+## Phase 0 (scope check): пропущен
+
+Одна способность, а не несколько. Стадии пайплайна (router → interview → spec → scaffold → test → accept → ops)
+не шиппятся и не проверяются по отдельности: скелет без авторинга бесполезен, авторинг без верификации не даёт
+работающего воркера, ops без воркеров нечего обслуживать. Это внутренняя последовательность одной способности
+«описал повторяющуюся задачу → получил работающего воркера», поэтому карта модулей не требуется. Порядок
+сборки — в Phase 2 (Plan).
+
+## 1. Objective
+
+Личный скилл-пак для DSH: превращает описание повторяющейся задачи в **работающего воркера** — изолированного
+DSH-исполнителя, который тикает по расписанию, пишет Brief человеку и ведёт своё состояние. Станок — набор
+user-invoked навыков; каждая стадия вызывается вручную, артефакт передаётся через файл.
+
+Две автономии в v1:
+
+- **L1 (report-only)** — читает, пишет Brief, ничего не меняет. Сенсоры: `beads`, `git/files`.
+- **L2 (repo-writer)** — меняет код в изолированном worktree целевого репозитория, проходит объективную
+  верификацию и публикует изменения веткой/PR. Пилот — на `~/pets/ybg`.
+
+**Пользователь:** один человек (владелец машины) в своих DSH-сессиях. Пак не публикуется.
+
+**Победа:** L1-воркер тикает неделю; L2-воркер проходит dry-run тики, затем открывает PR, который человек мержит;
+второй воркер в другом режиме размещения создаётся за ≤ 15 минут.
+
+**Словарь:** *воркер* (исполнитель одного лупа), *тик* (один прогон), *дом* (каталог воркера),
+*машиносвязка* (профиль + триггер на конкретной машине), *станок* (этот пак), *брифинг* (Brief человеку),
+*maker/checker* (автор изменения и независимый верификатор), *bounding* (правило «один открытый артефакт»).
+
+## 2. Design contract
+
+### 2.1 Оси, режимы размещения, ноль реестра
+
+- **Режим размещения** (`home.mode`): `global` → `~/loops/<id>/`; `local` → `<repo>/.loops/<id>/`.
+  Локальные воркеры коммитятся в свой репо и переезжают на другую машину клоном.
+- **`id` глобально уникален** = имя dsh-профиля = ключ всех файлов. Формат `^[a-z][a-z0-9-]*$`.
+  Дефолт для локального — `<имя-репо>-<имя>`.
+- **Реестра нет.** Источник истины — `worker.yaml` в доме воркера. Список воркеров — производное представление:
+  скан `cwd/.loops/*` + `~/loops/*` + опциональные `roots:` из `~/loops/config.yaml`.
+- **Три оси** (размечает `looping-router`): автономия, источник, триггер.
+
+| Ось | v1 генератор | Отказ |
+|---|---|---|
+| Автономия | `L1` report-only, `L2` repo-writer | `L3` (риск-режим), `L2-effector` (внешние побочки: пост в MM, комментарий в трекере) |
+| Источник | `beads`, `git/files` | `jira`, `mattermost` |
+| Триггер | `cron`, `launchd` | `beads`-событие, `GH Actions` |
+
+Отказ всегда явный: скаффолд называет причину («L2-effector появится вместе с sink-адаптерами»), а не молчит.
+
+### 2.2 Анатомия дома воркера
+
+```
+<home>/                          global: ~/loops/<id>/     local: <repo>/.loops/<id>/
+├── worker.yaml                  # истина: id, mode, autonomy, source, trigger, sink, artifacts[],
+│                                # budget{}, verify{commands[]}, isolation{mode,baseBranch},
+│                                # publish(bool), retries(n), status, paused, createdAt
+├── spec.md                      # человеческая спека
+├── notes.md                     # заметки интервью
+├── profile.patch.yml            # композиция maker-сессии
+├── profile.verify.patch.yml     # композиция verifier-сессии (L2)
+├── bin/publish.sh               # публикация; запускает run.sh, НЕ агент (L2)
+├── hooks/pre-execute.yaml       # правила запрета команд для агента (L2)
+├── skills/<id>/SKILL.md         # процедура maker
+├── skills/<id>-verifier/SKILL.md# процедура checker (L2)
+├── run.sh                       # оркестратор тика
+├── post-run.sh                  # user-owned хук; скаффолд НИКОГДА не перезаписывает
+├── worktree/                    # git worktree целевого репо (L2, gitignored)
+├── STATE.md                     # spine (cobus)
+├── loop-run-log.md              # журнал прогонов (cobus)
+├── loop-budget.md               # бюджет + kill-switch (cobus)
+├── loop-constraints.md          # ограничения воркера (cobus)
+├── briefs/                      # Brief-файлы (sink v1)
+├── verdicts/                    # вердикты верификатора, по одному на попытку (L2)
+├── runs/<ts>.json               # машинный конверт тика
+├── runs/<ts>.verify.log         # полный вывод верификатора (L2)
+├── run.log                      # stdout+stderr прогонов
+├── sessions/  storages/         # перенаправленные корни DSH
+└── .gitignore                   # local: коммит спек/скиллов/run.sh/spine; игнор worktree, runs, briefs, logs, sessions
+```
+
+Коммитятся: `worker.yaml`, `spec.md`, `notes.md`, `profile*.patch.yml`, `hooks/`, `bin/`, `skills/`, `run.sh`,
+`STATE.md`, `loop-run-log.md`, `loop-budget.md`, `loop-constraints.md`.
+Игнорируются: `worktree/`, `briefs/`, `verdicts/`, `runs/`, `run.log`, `sessions/`, `storages/`.
+
+### 2.3 Машиносвязка (то, что не едет с репо)
+
+- **Профиль** `~/.dsh/profiles/<id>/` — создаётся записью `package.json`:
+  `{"name":"dsh-profile-<id>","private":true,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless"]}}}`.
+  Ничего воркерского в профиле нет; `cordis.yml`, `node_modules`, `.dsh-module-fallback` харнесс создаёт сам.
+- **Композиция** едет в репо как `<home>/profile.patch.yml` (+ `profile.verify.patch.yml` для L2) и подаётся
+  флагом `--patch` при каждом вызове — санкционированный overlay после слоя профиля.
+- **Launcher** — путь к чекауту харнесса (`DSH_REPO`) в `worker.yaml`; из него `run.sh` запускает CLI напрямую.
+  Записывается при `looping-ops install`. Без него тик унаследует чужой cwd и песочница будет не там (§2.4).
+- **Триггер** — строка `cron` с маркером `# looping:<id>` или launchd-плист `com.looping.<id>`.
+  Ставит и снимает **человек**; `looping-ops install <id>` воссоздаёт профиль и worktree, печатает команды.
+- **Статус** — живая проверка: профиль существует? триггер присутствует? worktree на месте (L2)?
+
+### 2.4 Тик
+
+`run.sh` — самодостаточный bash (без зависимостей от пака), всегда `cd "$(dirname "$0")"`, потому что
+`--workdir` в DSH не существует. Пауза короткозамыкает тик: `paused: true` → exit 0 без вызова dsh.
+
+**Launcher — критично.** Тик запускается **напрямую, минуя шим `dsh`**: шим делает `cd` в чекаут харнесса, а
+headless берёт cwd сессии из `process.cwd()` — значит через шим дом воркера не станет ни рабочим каталогом, ни
+зоной записи песочницы, и Brief некуда будет писать (факты — `references/harness-facts.md`, Task 1). Рабочая форма:
+
+```bash
+LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@"; }
+```
+
+где `DSH_REPO` — путь к чекауту харнесса, записанный машиносвязкой (§2.3).
+
+**L1:**
+
+```
+1. out=$(LAUNCH --profile <id> --patch profile.patch.yml "<директива maker>")
+2. stdout → briefs/<ts>.md и >> run.log ; stderr → run.log
+3. runs/<ts>.json ; 4. post-run.sh ; 5. exit <код dsh>
+```
+
+**L2 (три шага, порядок обязателен):**
+
+```
+1. MAKER    LAUNCH --profile <id> --patch profile.patch.yml "<директива maker>"
+            sandbox: пишет только внутрь дома (worktree/ и state) — main tree недоступен
+2. VERIFIER LAUNCH --profile <id> --patch profile.patch.yml --patch profile.verify.patch.yml "<директива checker>"
+            свежая сессия; запускает verify.commands в worktree; вердикт → verdicts/<ts>-<n>.json
+            вывод → runs/<ts>.verify.log
+3. PUBLISH  bash bin/publish.sh   ← из run.sh, ВНЕ sandbox, только если вердикт pass и publish: true
+4. runs/<ts>.json (maker + verify + publish) ; 5. post-run.sh ; 6. exit 0|1
+```
+
+- **Попытки:** пара maker+verifier = одна попытка; по умолчанию `retries: 3` на айтем за тик. После третьей
+  неудачи — запись в `loop-run-log.md`, Brief «нужен человек», айтем помечается в `STATE.md`, **worktree не
+  сбрасывается** (в нём улики), воркер перестаёт трогать этот айтем до вмешательства человека.
+- Директива тика короткая: назвать скилл, потребовать обновить `STATE.md` и `loop-run-log.md`.
+- `post-run.sh` — единственный user-owned шов; правки в нём выживают ре-скаффолд.
+- Headless пишет финальный ответ только в stdout, exit 0 только при `completed`; сессия персистится в дом.
+
+### 2.5 Композиция воркера (`profile.patch.yml`)
+
+Патч **заменяет config строки целиком**, поэтому каждая переопределяемая строка переписывает все свои ключи.
+
+| Строка | Значение для воркера | Зачем |
+|---|---|---|
+| `tools` | `mode: native` | `code-runtime` (PTC) не изолирован — `import('node:fs')` обходит sandbox; в native он не виден модели |
+| `approval` | `policy: never` | в headless нет ответчика: `ask` даёт `unavailable`, `never` — детерминированный отказ; модель не жжёт ходы на эскалации |
+| `sandbox-policy` | `mode: workspace-write`, `workspaceRoot: process.cwd()` | зона записи = дом; **запись вне неё отклоняется** (fs и ядро). `process.cwd()` здесь = cwd сессии — то есть дом **только при прямой инвокации** (§2.4) |
+| `skill-filesystem` | `includeDefaultRoots: false`, `customSkillDirs: [cwd + '/skills']` | воркер видит только свои процедуры — воспроизводимость |
+| `session-persistence-jsonl` | `root: cwd + '/sessions'` | Q17: интерактивная история не тонет в автоматическом шуме |
+| `storage-json` | `root: cwd + '/storages'` | то же |
+| `hooks` (`tools/pre-execute`) | правила из `hooks/pre-execute.yaml` — **только L2** | механический запрет `git push`, `gh pr create/merge`, `--force` |
+| `tool-subagent*`, `tool-workflow`, `tool-ralph`, `tool-goal`, `tool-web` | `disabled: true` | воркер — не оркестратор |
+
+`system-prompt` не патчим: роль живёт в воркерском скилле, задача — в аргументе `run.sh`.
+Пиннинг `tools`/`approval`/`sandbox-policy` литеральными значениями делает окружение воркера детерминированным:
+экспортированные в шелле `DSH_TOOLS_MODE` / `DSH_PERMISSION_MODE` перестают влиять (проверяется пробой №10).
+`!!js` в overlay-патче вычисляется (проба №2), поэтому `process.cwd()`-идиомы переносимы между машинами;
+`--dump-config` вычисленные значения не показывает — их проверяет живой прогон.
+
+### 2.6 Артефакты тика и бар теста
+
+- **Артефакты** объявлены в спеке/`worker.yaml`: `artifacts: [{name, path, format, required}]`. Пишет их воркер;
+  станок только объявляет и проверяет.
+- **Бар `looping-test`, L1** (все условия): exit 0 ∧ stdout непустой ∧ все `required` артефакты обновлены ∧
+  запись в `loop-run-log.md` ∧ ни одной записи вне объявленных sink-путей.
+- **Бар `looping-test`, L2** (дополнительно): `verify.commands` выполнены в worktree с exit 0 ∧ вердикт
+  верификатора `pass` ∧ **main working tree целевого репо чист** (`git status` до и после тика совпадает) ∧
+  при `publish: false` — ни пуша, ни PR.
+- `runs/<ts>.json` — конверт для `looping-ops` и будущего chaining; парсить `run.log` регулярками не нужно.
+
+### 2.7 Пайплайн стадий (все user-invoked, не перетекают)
+
+| Стадия | Вход | Выход | Гейт |
+|---|---|---|---|
+| `looping-router` | описание задачи словами | разметка трёх осей + ветка | человек подтверждает ветку |
+| `looping-interview` | ветка | `notes.md` (что автоматизируем, какая реализация) | человек отвечает |
+| `looping-spec` | notes | `spec.md` + `worker.yaml` + дом | человек ревьюит спеку |
+| `looping-scaffold` | spec + worker.yaml | профиль, патчи, `run.sh`, скиллы maker/verifier, `bin/publish.sh`, hooks, worktree, spine | L2 без `verify.commands` или `isolation.mode: worktree` → **отказ** |
+| `looping-test` | дом | прогон тика + отчёт по условиям §2.6 | все условия зелёные |
+| `looping-accept` | зелёный тест | чек-лист + `status: accepted` | человек ставит триггер руками |
+| `looping-ops` | дом/скан | `status`/`install`/`pause`/`resume`/`remove` | — |
+
+**Правки после приёмки:** любая правка `spec.md` → повторный `looping-test`; повторная приёмка — при изменении
+`trigger`, `budget`, автономии, `sink` или **включении `publish`** (включение публикации = смена автономии).
+
+**`looping-accept`** = 9-секционный чек-лист cobus + добавки: bounding «максимум один открытый артефакт»
+(AYCE), invocation limit, «что обнуляет контекст между прогонами», компиляция fuzzy-расписания в cron/launchd,
+для L2 — наличие объективного сигнала, политика попыток, `publish: false` на старте, наличие hooks-правил.
+
+### 2.8 `looping-ops`
+
+- `status [--all]` — скан cwd/.loops + ~/loops (+ `roots:`), живая проверка профиля, триггера и worktree;
+  для L2 показывает ветку, открытый PR, состояние worktree (чистый/грязный/протух), остаток попыток.
+- `install <id>` — идемпотентная машиносвязка: создать профиль, создать worktree (если L2 и отсутствует),
+  напечатать команды установки триггера.
+- `pause|resume <id>` — флаг `paused` в `worker.yaml`; `run.sh` короткозамыкает тик (история триггера цела).
+- `remove <id>` — печатает команды: снять триггер, `git worktree remove`, снести профиль, снести дом.
+  Сам ничего не выполняет.
+
+### 2.9 Изоляция изменений (worktree)
+
+- **L2 repo-writer обязан** иметь `isolation: {mode: worktree, baseBranch: <main>}`; скаффолд отказывает без него.
+- Worktree живёт **внутри дома**: `<home>/worktree/`, ветка `looping/<id>`. Причина не стилистическая:
+  у `sandbox-policy` **один** `workspaceRoot`, и только так state и worktree попадают в одну зону записи.
+- **Граница механическая, а не договорная** (при прямой инвокации CLI, §2.4): `sandbox-policy` отклоняет запись вне `workspaceRoot`
+  (fs-инструменты — `FS_SANDBOX_DENIED`, bash — отказ на уровне ядра). Значит main working tree целевого
+  репозитория для воркера **физически недоступен на запись**, хотя читать его он может (чтение не ограничено).
+- `worktree/` попадает в `.gitignore` дома: вложенный worktree внутри `.loops/` не должен всплывать в `git status`.
+- **L1 воркер worktree не нужен**: он ничего не пишет. Effector-воркеры (внешние побочки) получат свою форму
+  изоляции (dry-run + лимиты) вместе с sink-адаптерами в v2.
+
+### 2.10 Верификатор (maker ≠ checker)
+
+- Верификатор — **отдельный вызов `dsh`** в свежей сессии, со своим патчем и своим скиллом. Не subagent внутри
+  сессии maker'а (тот же профиль ⇒ слабее изоляция) и не самопроверка в промпте (нарушает maker≠checker).
+- `profile.verify.patch.yml` сужает тулинг: те же sandbox и запреты, но без `tool-fs` (структурная запись) и,
+  разумеется, без доступа к публикации.
+- Верификатор: (1) прогоняет `verify.commands` в worktree, (2) смотрит диффом, решает ли изменение заявленную
+  задачу или подгоняет тесты, (3) выносит вердикт `{pass|fail, reasons, evidence}` в `verdicts/`.
+- Объективный сигнал обязателен: без `verify.commands` L2-воркер не генерируется. Тесты — не мнение модели.
+
+### 2.11 Публикация и bounding
+
+- **Публикует `run.sh`, а не агент.** `bin/publish.sh` вызывается из оркестратора вне sandbox, после зелёного
+  вердикта. Агент не имеет ни доступа к скрипту, ни права на `git push` / `gh pr create` (hooks).
+- **Один открытый артефакт на воркер** (AYCE): ветка `looping/<id>`; если PR открыт — тик доливает коммиты в ту
+  же ветку, новый PR не открывается. Открытие PR — только когда открытого нет.
+- **Авто-мержа нет.** PR создаёт или обновляет `publish.sh`, мержит человек.
+- **Поэтапная активация:** новый L2-воркер стартует с `publish: false` — maker и verifier работают, публикации
+  нет. Публикация включается вручную после **трёх зелёных тиков подряд**, и это изменение требует повторного
+  теста и повторной приёмки (§2.7).
+- `publish.sh` отказывает: без зелёного вердикта, при force-push, при отсутствии изменений, при попытке писать
+  в main.
+
+### 2.12 Заимствования
+
+cobus: STATE/budget/run-log spine, 9-секционный чек-лист, L1→L2 дисциплина, maker≠checker, bounding.
+humanlayer: «читай репо прежде, чем спрашивать», control-loop таксономия, PR bounding.
+loop-me: словарь (trigger/checkpoint/push right/brief), критерий «исполнитель построит, не спросив ни одного вопроса».
+gh-aw: AYCE (`skip-if-match` на открытый артефакт), triage-эскалация при неуверенности.
+Cursor/Steinberger: worktree-изоляция, «человек за гейтом, а не за каждым шагом».
+CLI-флот loop-engineering не берём — только markdown-слой (концепцию worktree берём, `tools/loop-worktree` — нет).
+
+## 3. Commands
+
+```bash
+# самопроверка пака (гейт перед коммитом)
+node dsh-loops/scripts/validate-pack.mjs
+
+# установка пака в пресет (идемпотентно, симлинки)
+node dsh-loops/scripts/install.mjs --preset addyosmani
+
+# авторская цепочка — стадии-скиллы: /looping-router, /looping-interview, /looping-spec
+node dsh-loops/scripts/scaffold.mjs <home>          # после утверждённой спеки (L1 или L2)
+node dsh-loops/scripts/verify.mjs <home>            # один тик + бар §2.6
+
+# эксплуатация
+node dsh-loops/scripts/ctl.mjs status [--all]
+node dsh-loops/scripts/ctl.mjs install <id>
+node dsh-loops/scripts/ctl.mjs pause|resume <id>
+node dsh-loops/scripts/ctl.mjs remove <id>
+
+# ручной тик (то, что делает cron)
+bash ~/loops/<id>/run.sh
+
+# гейты репо, которые обязаны остаться зелёными
+npm run validate:registry
+```
+
+## 4. Project structure
+
+```
+dsh-loops/
+├── SPEC.md                       # этот документ
+├── PLAN.md                       # ранний план (ревизия — отдельным коммитом)
+├── SOURCES.md
+├── research-community-inventory.md
+├── cobus-templates/              # сырьё: STATE/budget/run-log/чек-лист (read-only, копируется в дом)
+├── cobus-docs/
+├── humanlayer/
+├── skills/
+│   └── looping-{router,interview,spec,scaffold,test,accept,ops}/SKILL.md
+├── scripts/
+│   ├── install.mjs               # пак → пресет (симлинки)
+│   ├── scaffold.mjs              # spec + worker.yaml → дом + профиль (+worktree для L2)
+│   ├── verify.mjs                # тик + бар §2.6
+│   ├── ctl.mjs                   # status/install/pause/resume/remove
+│   └── validate-pack.mjs         # самопроверка пака
+├── templates/                    # worker.yaml.tpl, run.sh.tpl, profile.patch.yml.tpl, publish.sh.tpl,
+│                                 # pre-execute.yaml.tpl, verifier-skill.md.tpl, .gitignore.tpl, …
+└── references/
+    ├── harness-facts.md          # проверенные факты DSH со ссылками на файлы
+    ├── adapters.md               # источники/триггеры: v1 + известные будущие
+    └── accept-checklist.md       # чек-лист приёмки (cobus + добавки)
+```
+
+## 5. Code style
+
+Скрипты — Node `.mjs`, ESM, без внешних зависимостей кроме `yaml` (devDep корня репо), без TypeScript.
+Ошибка → сообщение в stderr + exit 1; никаких «тихих» успехов.
+
+```js
+// dsh-loops/scripts/ctl.mjs — форма, к которой приводим все скрипты
+import { readFile } from 'node:fs/promises'
+import { parse } from 'yaml'
+
+export async function readWorker(home) {
+  const raw = await readFile(new URL('worker.yaml', pathToFileURL(home + '/')), 'utf8')
+  return parse(raw)            // единственный источник истины о воркере
+}
+```
+
+Скиллы: frontmatter `name` (kebab), `description` (одна ветка вызова на случай), `disable-model-invocation: true`.
+Тело — императивные шаги, каждый с проверяемым критерием завершения. Английский. Никаких `hermes`,
+`automation create`, model-invoked.
+
+## 6. Testing strategy
+
+- **Самопроверка пака** (`validate-pack.mjs`): у каждого `SKILL.md` валидный frontmatter с
+  `disable-model-invocation: true`; все упомянутые в скиллах файлы существуют; в паке нет строк `hermes` и
+  `automation create`; шаблоны рендерятся без незаполненных плейсхолдеров.
+- **Пробы харнесса** (§9) выполняются один раз, результаты — в `references/harness-facts.md`.
+- **Сквозной L1** — пилот `ybg-briefs` (локальный режим, `~/pets/ybg/.loops/ybg-briefs/`): beads-источник,
+  sink-файл, cron ежедневно, неделя тиков.
+- **Сквозной L2** — пилот на `ybg`: `publish: false`, три зелёных тика, затем публикация; проверяется, что
+  main working tree чист, PR ровно один, повторный тик доливает в ту же ветку.
+- **Тест обобщённости** — второй воркер в глобальном режиме (источник `git/files`) за ≤ 15 минут без правки
+  сгенерированных файлов.
+- **Тест выживания кастомизации** — после правки спеки и повторного скаффолда `post-run.sh` на месте.
+- **Тест эскалации** — искусственно красный `verify.commands`: три попытки, затем Brief «нужен человек»,
+  worktree сохранён, айтем помечен.
+
+## 7. Boundaries
+
+**Always:** гонять `validate-pack.mjs` перед коммитом; держать скиллы user-invoked; писать артефакты только в
+объявленные пути; EN в скиллах, RU в брифах; проверять уникальность `id` по `~/.dsh/profiles/`; для L2 —
+`verify.commands` и worktree обязательны.
+
+**Ask first:** добавление адаптера источника/триггера; добавление восьмого скилла; изменение контракта дома
+воркера; правка решений в `PLAN.md`; установка триггера в систему; **включение `publish`**.
+
+**Never:** патчить харнесс (`~/pets/harnesses-ai/...`); добавлять `hermes`/`automation create`; model-invoked
+скиллы; коммитить `worktree/`, `briefs/`, `verdicts/`, `runs/`, `run.log`, `sessions/`, `storages/`;
+автоматически ставить триггеры; авто-мерж PR; публикация агентом (публикует только `run.sh` через `publish.sh`);
+генерация L3- и effector-воркеров.
+
+## 8. Success criteria
+
+1. `node dsh-loops/scripts/validate-pack.mjs` → exit 0.
+2. **L1:** пилот `ybg-briefs` создан стадиями; `verify.mjs` зелёный; cron поставлен человеком; за неделю ≥ 5 тиков,
+   каждый — непустой Brief + `runs/<ts>.json` + запись в `loop-run-log.md`.
+3. **L2:** пилот на `ybg` проходит три зелёных dry-run тика при `publish: false` (ноль пушей и PR — проверено
+   по `git ls-remote`/`gh`), затем включение публикации; после тика существует ровно **один** открытый PR,
+   повторный тик доливает в ту же ветку; main working tree репозитория не изменился (сравнение `git status`).
+4. Механическая граница подтверждена: попытка записи агента за пределы дома отклоняется (sandbox-маркер в логе),
+   попытка `git push`/`gh pr create` из сессии maker'а отклоняется hooks-правилом.
+5. `ctl.mjs status --all` находит оба пилота, показывает ветку/PR/worktree; `pause` короткозамыкает тик (exit 0
+   без вызова dsh) — проверено живьём.
+6. Второй воркер (глобальный режим, `git/files`, L1) создан за ≤ 15 минут без ручной правки сгенерированных файлов.
+7. Правка спеки + повторный `scaffold` сохраняет `post-run.sh` и запись в `worker.yaml`.
+8. Запрос L3 или effector-воркера получает явный отказ скаффолда.
+9. Эскалация работает: красный `verify.commands` → три попытки → Brief «нужен человек», worktree сохранён.
+
+## 9. Open questions / probes
+
+1. ✅ **РЕШЕНО.** Симлинкнутые каталоги скиллов загрузчик видит (`install.mjs` ставит симлинками).
+   Не изолировано, обязано ли имя скилла из frontmatter совпадать с именем каталога: принимаем как конвенцию
+   пака, проверяет `validate-pack.mjs`.
+2. ✅ **РЕШЕНО.** `!!js` в overlay-патче **вычисляется**; `process.cwd()` = cwd процесса — через шим `dsh`
+   это чекаут харнесса, при прямой инвокации CLI — дом воркера. `baseUrl`-идиома пресета в overlay не нужна:
+   используем `process.cwd()`. `--dump-config` вычисленные значения не печатает.
+3. ✅ **РЕШЕНО.** `sandbox-policy`: один `workspaceRoot`; зона записи = `{root, /tmp, tmpdir}`; запись вне —
+   отказ (fs: `FS_SANDBOX_DENIED`; bash: отказ ядра); чтение не ограничено; `ask` в headless → fail-closed
+   `unavailable` без зависания; `never` → авто-отказ. Множественных корней нет.
+4. Полный набор ключей `session-persistence-jsonl` (`root` + `compression`?).
+5. Точные id строк, которые выключаем (`tool-subagent*`, `tool-workflow`, `tool-ralph`, `tool-goal`, `tool-web`).
+6. ✅ **РЕШЕНО.** При `includeDefaultRoots: false` воркер видит только свои `customSkillDirs`; дефолты давали
+   57 скиллов (пользовательские + bundled). Ничего нужного не теряется — это и даёт воспроизводимость.
+7. **hooks `tools/pre-execute`**: точный id плагина, формат файла правил (`hooks/pre-execute.yaml`), совместимость
+   с headless, и реально ли правило `deny` останавливает bash-команду.
+8. **Worktree внутри `.loops/<id>/`**: `git worktree add` при вложенности в main worktree, сосуществование с
+   `.gitignore`, корректность `git worktree remove` в `ctl.mjs remove`.
+9. **Сетевой доступ из sandbox**: нужен ли он агенту вообще (по дизайну публикует `run.sh`, а не агент) —
+   проба информационная.
+10. **Детерминизм окружения воркера**: экспортированные `DSH_TOOLS_MODE`/`DSH_PERMISSION_MODE` не влияют на
+    воркера, потому что патч переписывает `tools`/`approval`/`sandbox-policy` целиком — подтвердить `--dump-config`.
+11. Что именно видит и делает `code-runtime`, если `DSH_TOOLS_MODE` случайно выставлен в `both`/`ptc`
+    (ожидаем: ни на что не влияет при `tools.mode: native` — подтвердить).
+
+## 10. Out of scope (v1)
+
+Hermes; DSH-automations; model-invoked скиллы; публикация пака; адаптеры JIRA и MatterMost; **L3 (риск-режим)**;
+**L2-effector** (внешние побочки: пост/комментарий/лейбл) до появления sink-адаптеров; sink-адаптеры кроме файла;
+межворкерный chaining; публикация артефактов наружу; патчи харнесса; автоматическая установка триггеров;
+авто-мерж PR; контейнерная/VM-изоляция (в DSH её нет как режима).
+
+## 11. Проверенные факты харнесса (основание решений)
+
+| Факт | Источник |
+|---|---|
+| Профиль резолвится только в `$DSH_HOME/profiles/<name>`; `DSH_PROFILES_DIR`/конфига/флага нет | `packages/boot/app-boot/src/profile.ts:95-102`, `apps/cli/src/profile-boot.ts:189` |
+| Симлинк профиля наружу ломает peer-резолюцию (`ERR_MODULE_NOT_FOUND` на `@deepseek-ai/dsh-session`) | проверено экспериментом; Node ESM realpath |
+| `headless` — штатный шаблон профиля (bundles `dsh-base` + `dsh-headless`) | `packages/boot/app-boot/src/profile.ts:105-126` |
+| Выбор агентского пресета — per-session, не CLI-флаг и не env | `packages/api/session-controller/src/commands.ts:108`, `packages/preset/agent-presets/src/index.ts:243-257` |
+| Патч **заменяет config строки целиком**; `insert:` нужен только для новых строк | `vendor/include/src/index.ts:121-124` |
+| `--patch <path>` применяется после слоя профиля (repeatable) | `apps/cli/src/args.ts:147` |
+| Шим `dsh` делает `cd $DSH_REPO` перед запуском; headless берёт cwd сессии из `process.cwd()`, поля cwd в его Config нет | `~/.local/bin/dsh`, `packages/bundle/headless/src/index.ts:39-40,187` |
+| `!!js` в overlay-патче вычисляется; `--dump-config` вычисленные значения не печатает | проба №2, `references/harness-facts.md` |
+| Симлинкнутые каталоги скиллов обнаруживаются; `customSkillDirs` добавляются независимо от `includeDefaultRoots` | проба №1/№6, `packages/skill/skill-filesystem/src/index.ts:250-258` |
+| `sandbox-policy`: ровно `mode` + `workspaceRoot`; корень берётся из cwd сессии | `packages/sandbox/sandbox-policy/src/index.ts:111-116,167` |
+| `workspace-write` = `{workspaceRoot, /tmp, tmpdir}`; запись вне — отказ (fs + ядро) | `packages/sandbox/sandbox/src/roots.ts:52-55`, `packages/fs/fs-sandbox/src/index.ts:122-144` |
+| Чтение не ограничено ни в одном режиме | `packages/fs/fs-sandbox/src/index.ts:1-8` |
+| `approval`: `never` → авто-отказ; `ask` + нет ответчика → `unavailable`, без зависания | `packages/interaction/user-approval/src/index.ts:260-285` |
+| `code-runtime` (PTC) не изолирован: `import('node:fs')` доступен | `packages/code-runtime/code-runtime-worker-thread/src/index.ts:1-7` |
+| Per-command гейт существует только как `tools/pre-execute` (hooks); в base/headless не смонтирован | `packages/core/tools/src/index.ts:135-144`, `packages/hooks/hooks-claude-code/src/index.ts:237-242` |
+| `tools` row: только `mode` + `maxParallelSubCalls`; allow/deny списков нет | `packages/core/tools/src/index.ts:643-667` |
+| Сессии и storages — конфиг-поля (`root`), переопределяемы патчем | `packages/bundle/base/cordis.patch.yml:110-113, 148-151` |
+| Headless: ответ только в stdout, exit 0 только при `completed`, `--workdir` не существует | `packages/bundle/headless/src/index.ts:187,208,212` |
+| Скиллы пресета видны через mount `skill-filesystem` с `customSkillDirs` | `~/.dsh/.agent-presets/addyosmani/agent.cordis.yml:268-288`, `packages/skill/skill-filesystem/src/index.ts:49-89` |

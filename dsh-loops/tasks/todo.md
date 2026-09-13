@@ -1,0 +1,453 @@
+# Tasks: `looping` — станок воркеров DSH
+
+План: `dsh-loops/tasks/plan.md`. Спека: `dsh-loops/SPEC.md`. Статусы: `[ ]` не начато, `[x]` готово.
+Размеры: XS/S/M (L и XL запрещены — дробить).
+
+---
+
+## Phase 0: Пробы (fail fast)
+
+### [x] Task 1: Пробы профиля и скиллов
+
+**Description:** Ответить на пробы №1, №2, №6 спеки: (а) видны ли симлинкнутые каталоги скиллов в пресете;
+(б) каталог-семантика `baseUrl` в overlay-патче; (в) что теряет воркер при `includeDefaultRoots: false`.
+
+**Acceptance criteria:**
+- [x] Для (а) вердикт «симлинк работает / не работает» + evidence (команда и вывод)
+- [x] Для (б) установлено, от какого каталога резолвится `baseUrl` в `--patch`-файле
+- [x] Для (в) список того, что пропадает; вывод «нужное не теряется» подтверждён или назван недостающий скилл
+
+**Результат:** симлинки скиллов видны; `!!js` вычисляется, но `process.cwd()` = cwd процесса — а шим `dsh`
+делает `cd` в чекаут харнесса, поэтому запуск воркера обязан идти **напрямую через CLI** (иначе песочница и
+Brief уезжают в чекаут); при `includeDefaultRoots: false` виден только дом воркера. Подробности и команды —
+`references/harness-facts.md`. Спека поправлена: §2.3 (launcher в машиносвязке), §2.4 (прямая инвокация),
+§2.5 (оговорка к `process.cwd()`), §2.9 (граница — при прямой инвокации), §9 (пробы 1/2/6 закрыты), §11.
+
+**Verification:** живой boot-проба на временном профиле + `dsh --dump-config`; выводы записаны в `references/harness-facts.md`
+
+**Dependencies:** None · **Files:** `dsh-loops/references/harness-facts.md` · **Scope:** S
+
+---
+
+### [ ] Task 2: Пробы конфигов и детерминизма
+
+**Description:** Пробы №4, №5, №10, №11: полный набор ключей `session-persistence-jsonl` и `storage-json`
+(replace-семантика требует перечислить все); точные row id для выключения (`tool-subagent*`, `tool-workflow`,
+`tool-ralph`, `tool-goal`, `tool-web`) и id hooks-строки; детерминизм окружения (экспортированные
+`DSH_TOOLS_MODE`/`DSH_PERMISSION_MODE` не влияют на воркера); `code-runtime` не виден модели при `tools.mode: native`.
+
+**Acceptance criteria:**
+- [ ] Для каждой переопределяемой строки выписан полный набор ключей с дефолтами
+- [ ] Список id для `disabled: true` подтверждён по base-патчу (не по памяти)
+- [ ] `--dump-config` с выставленными env-переменными показывает литеральные значения нашего патча
+- [ ] Зафиксировано, виден ли `run_code` модели при `native`
+
+**Verification:** `dsh --profile <temp> --patch <temp>.yml --dump-config` и разбор вывода; записи в `harness-facts.md`
+
+**Dependencies:** None · **Files:** `dsh-loops/references/harness-facts.md` · **Scope:** S
+
+---
+
+### [ ] Task 3: Пробы L2-механики
+
+**Description:** Пробы №7, №8, №9 + cron-риск: (а) `git worktree add` внутри `<repo>/.loops/<id>/worktree/`,
+взаимодействие с `.gitignore` и `git worktree remove`; (б) hooks `pre-execute` — id плагина, формат правил,
+реально ли `deny` блокирует bash-команду в headless; (в) `gh` и `git push` в окружении с урезанным PATH/без
+доступа к keyring (эмуляция cron); (г) информационно — сеть из sandbox.
+
+**Acceptance criteria:**
+- [ ] (а) вердикт «работает / не работает» + evidence; при неудаче — выбранный fallback
+- [ ] (б) вердикт + формат файла правил, который действительно сработал; иначе — зафиксированная деградация до процедурного запрета
+- [ ] (в) установлено, доступны ли `gh`/`push` из cron-подобного окружения; при недоступности — назван способ (PAT в `.env` дома / launchd)
+- [ ] (г) записано как информация, без блокировки решений
+
+**Verification:** живые пробы на `~/pets/ybg` (только чтение и временный worktree, который удаляется); записи в `harness-facts.md`
+
+**Dependencies:** None · **Files:** `dsh-loops/references/harness-facts.md` · **Scope:** M
+
+---
+
+## Checkpoint A: Пробы
+- [ ] Каждая проба имеет ответ + evidence в `references/harness-facts.md`
+- [ ] Для трёх рискованных решений зафиксирован вердикт «работает / fallback такой-то»
+- [ ] Если факт противоречит спеке — спека поправлена отдельной правкой
+- [ ] Ревью с человеком перед Phase 1
+
+---
+
+## Phase 1: Субстрат
+
+### [ ] Task 4: Контракт дома и схема `worker.yaml` + базовые шаблоны
+
+**Description:** Формализовать `worker.yaml` (все поля v1: id, mode, autonomy, source, trigger, sink, artifacts[],
+budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, status, paused, createdAt) и написать
+базовые шаблоны рендера для L1: `worker.yaml.tpl`, `gitignore.tpl`, `run.sh.tpl`, `profile.patch.yml.tpl`.
+
+**Acceptance criteria:**
+- [ ] Схема покрывает §2.2 спеки; у каждого поля указан тип, обязательность и дефолт
+- [ ] Каждый шаблон рендерится подстановкой без остатка плейсхолдеров
+- [ ] L1-воркер не получает L2-полей и L2-файлов
+- [ ] В `profile.patch.yml.tpl` переписаны ВСЕ ключи переопределяемых строк (replace-семантика)
+
+**Verification:** ручной рендер шаблонов во временный каталог + `node -e "..."` парсинг YAML; сверка с §2.5 спеки
+
+**Dependencies:** Task 1, Task 2 · **Files:** `references/worker-schema.md`, `templates/worker.yaml.tpl`,
+`templates/gitignore.tpl`, `templates/run.sh.tpl`, `templates/profile.patch.yml.tpl` · **Scope:** M
+
+---
+
+### [ ] Task 5: `scripts/validate-pack.mjs`
+
+**Description:** Самопроверка пака: валидный frontmatter каждого `SKILL.md` (`name`, `description`,
+`disable-model-invocation: true`), существование всех упомянутых файлов, отсутствие строк `hermes` и
+`automation create`, рендер шаблонов без плейсхолдеров, наличие всех семи скиллов пака.
+
+**Acceptance criteria:**
+- [ ] Exit 0 на корректном паке (в том числе когда скиллов ещё не все — проверка не падает ложно)
+- [ ] Exit 1 с указанием файла и причины при нарушении
+- [ ] Проверка «нет hermes / automation create» ловит вписанную строку (проверено негативным тестом)
+
+**Verification:** `node dsh-loops/scripts/validate-pack.mjs` → 0; временно испортить frontmatter → 1; временно вписать `hermes` → 1
+
+**Dependencies:** Task 4 · **Files:** `scripts/validate-pack.mjs` · **Scope:** S
+
+---
+
+## Checkpoint B: Субстрат
+- [ ] `node dsh-loops/scripts/validate-pack.mjs` → exit 0
+- [ ] Негативные проверки краснеют
+- [ ] Схема и шаблоны зафиксированы; спека §2.2 им соответствует
+
+---
+
+## Phase 2: Авторинг (L1)
+
+### [ ] Task 6: скилл `looping-router`
+
+**Description:** Классификатор трёх осей (автономия × источник × триггер) с явными отказами: L3, effector-L2,
+`jira`/`mattermost`, `beads`-событие, `GH Actions`. Каждый отказ называет причину и ближайшую поддерживаемую форму.
+
+**Acceptance criteria:**
+- [ ] Frontmatter: одна ветка вызова на случай, `disable-model-invocation: true`
+- [ ] Для каждого поддерживаемого сочетания назван следующий скилл цепочки
+- [ ] Для каждого неподдерживаемого — явный отказ с причиной (не молчание)
+- [ ] Критерий завершения: человек подтвердил ветку, разметка записана
+
+**Verification:** прогон на двух кейсах вслух (L1 beads-бриф; L2 правка кода) — человеком; `validate-pack.mjs` зелёный
+
+**Dependencies:** Task 5 · **Files:** `skills/looping-router/SKILL.md` · **Scope:** S
+
+---
+
+### [ ] Task 7: скилл `looping-interview`
+
+**Description:** Интервью о проблеме: «что автоматизируем» и «какая реализация». Сначала читает репозиторий,
+потом спрашивает; пишет `notes.md` в дом воркера.
+
+**Acceptance criteria:**
+- [ ] Не задаёт вопросов, ответ на которые есть в репозитории
+- [ ] `notes.md` содержит: цель, источник, что считается результатом тика, кому адресован Brief, ограничения
+- [ ] Критерий завершения: исполнитель заполнит спеку без единого дополнительного вопроса
+
+**Verification:** прогон на кейсе `ybg-briefs`; исполнитель (я) проверяет `notes.md` на полноту заполнения спеки
+
+**Dependencies:** Task 6 · **Files:** `skills/looping-interview/SKILL.md` · **Scope:** S
+
+---
+
+### [ ] Task 8: скилл `looping-spec` + материализация дома
+
+**Description:** Превращает `notes.md` в `spec.md` + `worker.yaml` + дом: каталог по режиму
+(`~/loops/<id>/` или `<repo>/.loops/<id>/`), `.gitignore`, проверка занятости id по `~/.dsh/profiles/`.
+Для L2 требует `isolation` и `verify.commands` — иначе отказ.
+
+**Acceptance criteria:**
+- [ ] Дом создан в правильном режиме; `worker.yaml` валиден по схеме Task 4
+- [ ] `.gitignore` для local-режима игнорирует `worktree/`, `briefs/`, `verdicts/`, `runs/`, `run.log`, `sessions/`, `storages/`
+- [ ] Занятый id → отказ с указанием конфликтующего профиля
+- [ ] L2 без `verify.commands`/`isolation` → отказ с причиной
+
+**Verification:** прогон на двух кейсах (L1 `ybg-briefs`; L2 — сухой, без скаффолда); парсинг `worker.yaml` через `yaml`
+
+**Dependencies:** Task 7 · **Files:** `skills/looping-spec/SKILL.md` · **Scope:** S
+
+---
+
+## Checkpoint C: Авторинг
+- [ ] Цепочка router → interview → spec пройдена на кейсе `ybg-briefs`
+- [ ] Дом содержит валидный `worker.yaml`, `spec.md`, `.gitignore`, `notes.md`
+- [ ] Человек прочитал спеку и подтвердил
+- [ ] Ревью с человеком перед Phase 3
+
+---
+
+## Phase 3: L1 — рождение воркера
+
+### [ ] Task 9: `scripts/scaffold.mjs` (L1) + скилл `looping-scaffold`
+
+**Description:** Из дома со спекой: профиль (`package.json` с bundles), `profile.patch.yml` (пиннинг
+`tools`/`approval`/`sandbox-policy`/`skill-filesystem`/`session-persistence-jsonl`/`storage-json` + disable-строки),
+`run.sh` (cd, pause-check, вызов dsh, Brief, `run.log`, envelope, `post-run.sh`, явный PATH), скилл maker из
+шаблона и спеки, spine из cobus-шаблонов, печать строк триггеров (cron с маркером `# looping:<id>`, launchd `com.looping.<id>`).
+
+**Acceptance criteria:**
+- [ ] Повторный запуск идемпотентен и НЕ трогает `post-run.sh`
+- [ ] `dsh --profile <id> --dump-config` показывает наши значения (tools/approval/sandbox/skills/sessions/storages)
+- [ ] `run.sh` работает из cron-подобного окружения (урезанный PATH) — проверено `env -i`
+- [ ] Строки триггеров напечатаны, но НИЧЕГО не установлено
+
+**Verification:** прогон на `ybg-briefs`; diff до/после повторного прогона; `env -i bash run.sh` даёт Brief
+
+**Dependencies:** Task 8 · **Files:** `scripts/scaffold.mjs`, `skills/looping-scaffold/SKILL.md`,
+`templates/maker-skill.md.tpl` · **Scope:** M
+
+---
+
+### [ ] Task 10: `scripts/verify.mjs` (L1) + скилл `looping-test`
+
+**Description:** Один тик + бар §2.6 для L1: exit 0, непустой stdout, все `required` артефакты обновлены, запись
+в `loop-run-log.md`, ни одной записи вне объявленных sink-путей. Отчёт по каждому условию с evidence; сам
+состояние воркера не правит.
+
+**Acceptance criteria:**
+- [ ] Зелёный отчёт на живом пилоте
+- [ ] Искусственно пустой stdout → красный с указанием условия
+- [ ] Запись вне sink-путей (эмуляция) → красный
+- [ ] `verify.mjs` не изменяет файлы воркера (diff до/после)
+
+**Verification:** прогон на пилоте в трёх состояниях; diff ФС
+
+**Dependencies:** Task 9 · **Files:** `scripts/verify.mjs`, `skills/looping-test/SKILL.md` · **Scope:** M
+
+---
+
+### [ ] Task 11: скилл `looping-accept` + `references/accept-checklist.md`
+
+**Description:** Чек-лист приёмки: 9 секций cobus + добавки (AYCE/bounding, invocation limit, «что обнуляет
+контекст», fuzzy-расписание → cron/launchd; для L2 — объективный сигнал, политика попыток, `publish: false`,
+hooks-правила). Требует зелёный тест, ведёт человека по секциям, пишет `status: accepted`, триггер НЕ ставит.
+
+**Acceptance criteria:**
+- [ ] Каждая секция чек-листа проверяема (нет «убедитесь, что всё хорошо»)
+- [ ] Скилл отказывается принимать воркер с красным тестом
+- [ ] `worker.yaml` получает `status: accepted`, триггер не установлен
+- [ ] Для L2 в чек-листе есть пункт про `verify.commands` и про `publish: false`
+
+**Verification:** прогон на `ybg-briefs`; проверка `worker.yaml`; `crontab -l` не изменился
+
+**Dependencies:** Task 10 · **Files:** `skills/looping-accept/SKILL.md`, `references/accept-checklist.md` · **Scope:** M
+
+---
+
+## Checkpoint D: L1 рождён
+- [ ] `--dump-config` показывает пиннинги
+- [ ] Ручной `run.sh` даёт Brief + envelope + запись в run-log
+- [ ] `verify.mjs` зелёный; негативные проверки краснеют
+- [ ] `accept` пройден, `status: accepted`, триггер не поставлен
+- [ ] Ревью с человеком перед Phase 4
+
+---
+
+## Phase 4: Эксплуатация
+
+### [ ] Task 12: `scripts/ctl.mjs` (L1) + скилл `looping-ops`
+
+**Description:** `status [--all]` (скан `cwd/.loops` + `~/loops` + `roots:` из `~/loops/config.yaml`; живая проверка
+профиля и триггера; последний тик из `runs/`), `install` (создать профиль, напечатать команды триггера),
+`pause|resume` (флаг в `worker.yaml`), `remove` (печатает команды, ничего не выполняет).
+
+**Acceptance criteria:**
+- [ ] `status` различает «профиль есть / нет» и «триггер есть / нет» по факту, а не по файлу
+- [ ] `pause` приводит к тому, что `run.sh` выходит 0 без вызова dsh (новая запись в `run.log`/envelope)
+- [ ] `remove` печатает ровно нужные команды и не меняет ФС (diff пуст)
+- [ ] Отсутствие `~/loops/config.yaml` не ломает `status`
+
+**Verification:** живые прогоны на пилоте; diff ФС после `remove`; `ctl.mjs status` из чужого каталога (`cwd` без `.loops`)
+
+**Dependencies:** Task 11 · **Files:** `scripts/ctl.mjs`, `skills/looping-ops/SKILL.md` · **Scope:** M
+
+---
+
+### [ ] Task 13: `scripts/install.mjs` (пак → пресет)
+
+**Description:** Идемпотентно ставит скиллы пака в пресет (`--preset addyosmani`): симлинки каталогов
+`skills/looping-*` в `~/.dsh/.agent-presets/<preset>/skills/` (fallback по Task 1 — копирование с `--force`),
+печатает, что сделал; умеет `--uninstall`.
+
+**Acceptance criteria:**
+- [ ] Повторный запуск не создаёт дублей и не падает
+- [ ] После установки скиллы видны в новой сессии (проверено человеком или boot-пробой)
+- [ ] `--uninstall` убирает только свои записи, чужие скиллы пресета не трогает
+
+**Verification:** прогон + `ls -l` симлинков; новая сессия показывает `looping-router` в каталоге скиллов
+
+**Dependencies:** Task 12 · **Files:** `scripts/install.mjs` · **Scope:** S
+
+---
+
+## Checkpoint E: L1 в эксплуатации
+- [ ] `ctl.mjs status --all` находит пилота; `pause` короткозамыкает тик
+- [ ] `remove` ничего не выполняет
+- [ ] Скиллы пака видны в новой сессии
+- [ ] Человек поставил cron; стартовала неделя наблюдения (≥ 5 тиков к Checkpoint F)
+
+---
+
+## Phase 5: L2 — пишущий воркер
+
+### [ ] Task 14: worktree + `isolation` в скаффолде
+
+**Description:** Для L2: `git worktree add -B looping/<id> <home>/worktree <baseBranch>`, запись `worktree/` в
+`.gitignore` дома, отказ при отсутствии `isolation`; для L1 ничего не создаётся.
+
+**Acceptance criteria:**
+- [ ] Worktree создан внутри дома; `git worktree list` в целевом репо его показывает
+- [ ] `git status` целевого репо остаётся чистым (работает `.gitignore`)
+- [ ] L2 без `isolation.mode: worktree` → отказ
+- [ ] L1-скаффолд не создаёт ни каталога, ни записи в ignore
+
+**Verification:** прогон на `ybg`; `git status --porcelain` пуст; `git worktree list`
+
+**Dependencies:** Task 13 · **Files:** `scripts/scaffold.mjs`, `templates/gitignore.tpl`,
+`references/worker-schema.md` · **Scope:** M
+
+---
+
+### [ ] Task 15: верификатор — патч, скилл, вердикты, попытки
+
+**Description:** `profile.verify.patch.yml` (та же sandbox и запреты, без `tool-fs`), шаблон скилла-верификатора,
+`verdicts/<ts>-<n>.json`, `runs/<ts>.verify.log`; `run.sh` L2 в цикле maker → verifier до `retries`, затем
+эскалация (run-log, Brief «нужен человек», метка в `STATE.md`, worktree сохранён).
+
+**Acceptance criteria:**
+- [ ] Verifier — отдельный вызов dsh со своим `--patch`; в envelope видны обе сессии
+- [ ] Вердикт пишется файлом; при `fail` публикации не происходит
+- [ ] Три неудачи → эскалация и остановка работы над айтемом; worktree не сброшен
+- [ ] Верификатор не имеет `tool-fs` и не может публиковать
+
+**Verification:** зелёный сценарий на `ybg`; искусственно красный `verify.commands` → 3 попытки + эскалация; `--dump-config` для verify-патча
+
+**Dependencies:** Task 14 · **Files:** `scripts/scaffold.mjs`, `templates/run.sh.tpl`,
+`templates/verifier-skill.md.tpl`, `templates/profile.verify.patch.yml.tpl`,
+`skills/looping-scaffold/SKILL.md` · **Scope:** M
+
+---
+
+### [ ] Task 16: hooks `pre-execute` — механический запрет команд
+
+**Description:** `hooks/pre-execute.yaml` с правилами deny (`git push`, `gh pr create`, `gh pr merge`, `--force`,
+пуш в `baseBranch`) + строка плагина в `profile.patch.yml`.
+
+**Acceptance criteria:**
+- [ ] В живой сессии maker'а попытка запрещённой команды отклоняется и попадает в `run.log`
+- [ ] Разрешённые команды (`git status`, `git diff`, `git commit` в worktree) не блокируются
+- [ ] Если hooks в headless не работают — зафиксировано, спека §2.11 помечена как деградировавшая, тест-бар усилен проверкой отсутствия пушей
+
+**Verification:** проба в живом тике; evidence в `run.log` и `harness-facts.md`
+
+**Dependencies:** Task 15 · **Files:** `templates/pre-execute.yaml.tpl`, `scripts/scaffold.mjs`,
+`references/harness-facts.md` · **Scope:** M
+
+---
+
+### [ ] Task 17: `bin/publish.sh` + вызов из `run.sh`
+
+**Description:** Публикация вне sandbox: коммит в worktree, push `looping/<id>`, `gh pr create` только если
+открытого PR нет, иначе долив в существующий; отказ без зелёного вердикта, на force-push, на пустой дифф,
+на пуш в baseBranch; авто-мержа нет; результат — в envelope.
+
+**Acceptance criteria:**
+- [ ] При `publish: false` не происходит ни пуша, ни PR (проверено `git ls-remote` и `gh pr list`)
+- [ ] Первый тик с `publish: true` создаёт ровно один PR; второй тик доливает в ту же ветку, второй PR не появляется
+- [ ] `--force` и пуш в baseBranch отклоняются скриптом
+- [ ] PR-заголовок/тело содержат ссылку на Brief и айтем
+
+**Verification:** прогон на `ybg` в обоих режимах; `gh pr list --state open` = 1; `git ls-remote` до/после при `publish: false`
+
+**Dependencies:** Task 16 · **Files:** `templates/publish.sh.tpl`, `scripts/scaffold.mjs`,
+`templates/run.sh.tpl` · **Scope:** M
+
+---
+
+### [ ] Task 18: `verify.mjs` L2-бар + L2-ветки test/accept
+
+**Description:** L2-условия §2.6: `verify.commands` exit 0, вердикт `pass`, main tree целевого репо не изменился
+(`git status` до/после), при `publish: false` — ноль пушей и PR, при `publish: true` — ровно один открытый PR.
+
+**Acceptance criteria:**
+- [ ] Проверка чистоты main tree ловит искусственную запись в репо
+- [ ] Проверка «ноль PR при publish:false» краснеет, если PR существует
+- [ ] `looping-test` и `looping-accept` содержат L2-ветки (verify.commands, попытки, publish, hooks)
+- [ ] Отчёт печатает evidence по каждому условию
+
+**Verification:** три состояния (dry green, dry red, published) на `ybg`
+
+**Dependencies:** Task 17 · **Files:** `scripts/verify.mjs`, `skills/looping-test/SKILL.md`,
+`skills/looping-accept/SKILL.md` · **Scope:** M
+
+---
+
+### [ ] Task 19: `ctl.mjs` L2
+
+**Description:** `status` показывает ветку, URL открытого PR, состояние worktree (чистый/грязный/протух) и остаток
+попыток; `install` пересоздаёт worktree; `remove` печатает `git worktree remove` и снос ветки.
+
+**Acceptance criteria:**
+- [ ] Искусственно удалённый каталог worktree детектится как «протух»
+- [ ] `install` на новой машине воссоздаёт worktree идемпотентно
+- [ ] `remove` не выполняет команды сам (ФС и git не меняются)
+
+**Verification:** прогоны на `ybg`; `git worktree list` до/после `remove` совпадает
+
+**Dependencies:** Task 18 · **Files:** `scripts/ctl.mjs`, `skills/looping-ops/SKILL.md` · **Scope:** M
+
+---
+
+## Checkpoint F: L2 работает
+- [ ] Три зелёных dry-run тика при `publish: false`: ноль пушей и PR
+- [ ] `git status` целевого репо до и после тика совпадает
+- [ ] Попытка `git push` из сессии maker'а отклонена (evidence в `run.log`)
+- [ ] После включения публикации — ровно один открытый PR; повторный тик доливает в ту же ветку
+- [ ] Красный `verify.commands` → 3 попытки → эскалация, worktree сохранён
+- [ ] Ревью с человеком перед Phase 6
+
+---
+
+## Phase 6: Пилоты и закрытие
+
+### [ ] Task 20: обобщённость — глобальный L1-воркер за ≤ 15 минут
+
+**Description:** Создать второго воркera в глобальном режиме (`~/loops/<id>/`, источник `git/files`) только через
+стадии, без ручной правки сгенерированных файлов. Замер времени.
+
+**Acceptance criteria:**
+- [ ] Воркер создан за ≤ 15 минут
+- [ ] Ни один сгенерированный файл не правился руками (кроме `spec.md`/`notes.md`)
+- [ ] `verify.mjs` зелёный, `ctl.mjs status --all` видит обоих воркеров
+
+**Verification:** таймер + `git diff` по сгенерированным файлам (не пуст ⇒ задача провалена)
+
+**Dependencies:** Task 19 · **Files:** вне репо (`~/loops/<id>/`) · **Scope:** S
+
+---
+
+### [ ] Task 21: ревизия `PLAN.md` + отчёт по неделе L1
+
+**Description:** Привести `PLAN.md` в соответствие со спекой (или пометить как исторический) отдельным коммитом;
+собрать отчёт по неделе L1-пилота: число тиков, качество брифов, стоимость.
+
+**Acceptance criteria:**
+- [ ] `PLAN.md` не противоречит спеке (расхождения устранены или помечены)
+- [ ] Отчёт содержит ≥ 5 тиков и оценку «брифы читаемы / требуют правок»
+- [ ] Расхождения реализация↔спека записаны в спеку или в отчёт
+
+**Verification:** чтение PLAN.md человеком; отчёт в `dsh-loops/reports/` или разделе STATE
+
+**Dependencies:** Task 20 + неделя наблюдения · **Files:** `dsh-loops/PLAN.md` · **Scope:** S
+
+---
+
+## Checkpoint Complete
+- [ ] Все критерии успеха §8 спеки выполнены
+- [ ] `validate-pack.mjs` зелёный, `npm run validate:registry` зелёный
+- [ ] Спека обновлена по факту
