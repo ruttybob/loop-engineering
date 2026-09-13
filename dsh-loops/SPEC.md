@@ -58,8 +58,9 @@ user-invoked навыков; каждая стадия вызывается вр
 ```
 <home>/                          global: ~/loops/<id>/     local: <repo>/.loops/<id>/
 ├── worker.yaml                  # истина: id, mode, autonomy, source, trigger, sink, artifacts[],
-│                                # budget{}, verify{commands[]}, isolation{mode,baseBranch},
-│                                # publish(bool), retries(n), status, paused, createdAt
+│                                # models{maker, verifier}, budget{}, verify{commands[]},
+│                                # isolation{mode,baseBranch}, publish(bool), retries(n),
+│                                # status, paused, createdAt
 ├── spec.md                      # человеческая спека
 ├── notes.md                     # заметки интервью
 ├── profile.patch.yml            # композиция maker-сессии
@@ -140,6 +141,10 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
   неудачи — запись в `loop-run-log.md`, Brief «нужен человек», айтем помечается в `STATE.md`, **worktree не
   сбрасывается** (в нём улики), воркер перестаёт трогать этот айтем до вмешательства человека.
 - Директива тика короткая: назвать скилл, потребовать обновить `STATE.md` и `loop-run-log.md`.
+- **Модель выбирается на воркера**: `worker.yaml.models {maker, verifier}` → скаффолд переносит их в
+  `profile.patch.yml` и `profile.verify.patch.yml`, то есть модель едет вместе с воркером и не трогает
+  глобальные `settings.yaml` (механизм — проба №13). `runs/<ts>.json` фиксирует модель каждого шага:
+  иначе через месяц не понять, чей тик дал этот Brief.
 - `post-run.sh` — единственный user-owned шов; правки в нём выживают ре-скаффолд.
 - Headless пишет финальный ответ только в stdout, exit 0 только при `completed`; сессия персистится в дом.
 
@@ -192,7 +197,8 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
 
 **`looping-accept`** = 9-секционный чек-лист cobus + добавки: bounding «максимум один открытый артефакт»
 (AYCE), invocation limit, «что обнуляет контекст между прогонами», компиляция fuzzy-расписания в cron/launchd,
-для L2 — наличие объективного сигнала, политика попыток, `publish: false` на старте, наличие hooks-правил.
+для L2 — наличие объективного сигнала, политика попыток, `publish: false` на старте, наличие hooks-правил,
+осознанный выбор модели и связь `models` с `budget.dailyCap` (тот же cap для дорогой и дешёвой модели — разный счёт).
 
 ### 2.8 `looping-ops`
 
@@ -218,8 +224,12 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
 
 ### 2.10 Верификатор (maker ≠ checker)
 
-- Верификатор — **отдельный вызов `dsh`** в свежей сессии, со своим патчем и своим скиллом. Не subagent внутри
-  сессии maker'а (тот же профиль ⇒ слабее изоляция) и не самопроверка в промпте (нарушает maker≠checker).
+- Верификатор — **отдельный вызов CLI** (не шим `dsh`, §2.4) в свежей сессии, со своим патчем и своим скиллом.
+  Не subagent внутри сессии maker'а (тот же профиль ⇒ слабее изоляция) и не самопроверка в промпте (нарушает
+  maker≠checker).
+- **Модель верификатора по умолчанию отличается от модели maker'а**: та же модель проверяет собственные слепые
+  пятна и систематически пропускает то же, что пропустил автор. Смена модели — дешёвая страховка; задаётся
+  `models.verifier`.
 - `profile.verify.patch.yml` сужает тулинг: те же sandbox и запреты, но без `tool-fs` (структурная запись) и,
   разумеется, без доступа к публикации.
 - Верификатор: (1) прогоняет `verify.commands` в worktree, (2) смотрит диффом, решает ли изменение заявленную
@@ -393,6 +403,9 @@ export async function readWorker(home) {
     воркера, потому что патч переписывает `tools`/`approval`/`sandbox-policy` целиком — подтвердить `--dump-config`.
 11. Что именно видит и делает `code-runtime`, если `DSH_TOOLS_MODE` случайно выставлен в `both`/`ptc`
     (ожидаем: ни на что не влияет при `tools.mode: native` — подтвердить).
+12. **Выбор модели на воркера** (разведка в полёте): какая строка/ключ пинит модель, можно ли это сделать
+    патч-слоем профиля (предпочтительно) вместо `settings.yaml` (глобально — нельзя) и env (только как override),
+    и что побеждает при конфликте с пользовательскими настройками.
 
 ## 10. Out of scope (v1)
 
