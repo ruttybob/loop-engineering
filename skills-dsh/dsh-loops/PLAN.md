@@ -78,6 +78,7 @@
 - **Cursor Automations** — schedule- и event-триггеры (GitHub/GitLab/Slack/webhooks/Linear), маркетаус шаблонов (find-bugs, daily-digest…). Подтверждает форму «trigger+prompt+tools+scope» как универсальный UI лупа. **Заимствовать**: форму описания лупа одной строкой.
 - **Devin Automations / Scheduled Sessions** — schedule+event-триггеры, conditions, invocation limits. **Заимствовать**: invocation limit как имя для бюджетного параметра «максимум прогонов в окно».
 - **Factory.ai Custom Automations** — аналогичная форма. Ничего уникального сверх перечисленного.
+- **Linear Agent / Atlassian Rovo / YouTrack AI** (из транскриптов ресёрча) — агенты, живущие внутри конкретного трекера (триггеры по упоминанию/событиям тикета). Полезны как антипример: tracker-bound по построению; dsh-loops существует именно чтобы развязать логику лупа от трекера.
 - **lanes.sh «Loop Engineering»** (2026-07-22) — сводка с рыночной полемикой: «верификатор — это вся игра» (Cherny: «может ли агент запустить то, что сделал?»); context minimalism (Cat Wu): чистый контекст на единицу работы, не растущая история. **Заимствовать**: два вопроса в loop-accept: «какой объективный сигнал done?» и «что обнуляет контекст между прогонами?».
 
 ### 3.3 Уже в стейджинге (сырьё)
