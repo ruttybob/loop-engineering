@@ -58,7 +58,8 @@ user-invoked навыков; каждая стадия вызывается вр
 ```
 <home>/                          global: ~/loops/<id>/     local: <repo>/.loops/<id>/
 ├── worker.yaml                  # истина: id, mode, autonomy, source, trigger, sink, artifacts[],
-│                                # models{maker, verifier}, budget{}, verify{commands[]},
+│                                # models{maker:{provider,model}, verifier:{provider,model}}, budget{},
+│                                # verify{commands[]},
 │                                # isolation{mode,baseBranch}, publish(bool), retries(n),
 │                                # status, paused, createdAt
 ├── spec.md                      # человеческая спека
@@ -141,10 +142,12 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
   неудачи — запись в `loop-run-log.md`, Brief «нужен человек», айтем помечается в `STATE.md`, **worktree не
   сбрасывается** (в нём улики), воркер перестаёт трогать этот айтем до вмешательства человека.
 - Директива тика короткая: назвать скилл, потребовать обновить `STATE.md` и `loop-run-log.md`.
-- **Модель выбирается на воркера**: `worker.yaml.models {maker, verifier}` → скаффолд переносит их в
-  `profile.patch.yml` и `profile.verify.patch.yml`, то есть модель едет вместе с воркером и не трогает
-  глобальные `settings.yaml` (механизм — проба №13). `runs/<ts>.json` фиксирует модель каждого шага:
-  иначе через месяц не понять, чей тик дал этот Brief.
+- **Модель выбирается на воркера и герметично**: `worker.yaml.models {maker, verifier}` — пары
+  «маршрут провайдера + id модели» (`deepseek-official`/`deepseek-v4-pro`, `zai`/`glm-5.3`, …). Скаффолд
+  переносит их в `profile.patch.yml` и `profile.verify.patch.yml`, то есть модель едет вместе с воркером.
+  **Важно:** сам по себе патч модель не пинит — `settings.yaml` перебивает композицию, поэтому воркерский
+  патч обязан ещё и изолировать пользовательский слой (`settings: disabled: true`); иначе выбор молча
+  игнорируется. `runs/<ts>.json` фиксирует модель каждого шага: иначе через месяц не понять, чей тик дал Brief.
 - `post-run.sh` — единственный user-owned шов; правки в нём выживают ре-скаффолд.
 - Headless пишет финальный ответ только в stdout, exit 0 только при `completed`; сессия персистится в дом.
 
@@ -160,6 +163,9 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
 | `skill-filesystem` | `includeDefaultRoots: false`, `customSkillDirs: [cwd + '/skills']` | воркер видит только свои процедуры — воспроизводимость |
 | `session-persistence-jsonl` | `root: cwd + '/sessions'` | Q17: интерактивная история не тонет в автоматическом шуме |
 | `storage-json` | `root: cwd + '/storages'` | то же |
+| `settings` | `disabled: true` | **обязательно для пиннинга модели**: без этого пользовательский `settings.yaml` перебивает композицию, и выбор модели молча игнорируется |
+| `agent-default-model` | `provider` + `model` из `worker.yaml.models` | единственный селектор модели; в headless нет ни флага, ни env для неё |
+| провайдерская строка (`llm-deepseek` / `llm-pi-ai`) | `reasoningEffort` (deepseek) / `providers` (pi-ai) | усилие и профили pi-ai задаются здесь; `reasoningEffort` есть и на строке провайдера, хотя в схеме *селектора* его нет |
 | `hooks` (`tools/pre-execute`) | правила из `hooks/pre-execute.yaml` — **только L2** | механический запрет `git push`, `gh pr create/merge`, `--force` |
 | `tool-subagent*`, `tool-workflow`, `tool-ralph`, `tool-goal`, `tool-web` | `disabled: true` | воркер — не оркестратор |
 
@@ -403,9 +409,12 @@ export async function readWorker(home) {
     воркера, потому что патч переписывает `tools`/`approval`/`sandbox-policy` целиком — подтвердить `--dump-config`.
 11. Что именно видит и делает `code-runtime`, если `DSH_TOOLS_MODE` случайно выставлен в `both`/`ptc`
     (ожидаем: ни на что не влияет при `tools.mode: native` — подтвердить).
-12. **Выбор модели на воркера** (разведка в полёте): какая строка/ключ пинит модель, можно ли это сделать
-    патч-слоем профиля (предпочтительно) вместо `settings.yaml` (глобально — нельзя) и env (только как override),
-    и что побеждает при конфликте с пользовательскими настройками.
+12. ✅ **РЕШЕНО.** Модель пинится только через `agent-default-model` (пары «маршрут + id»); **`settings.yaml`
+    перебивает любую композицию и `--patch`**, поэтому воркерский патч обязан содержать `settings: disabled: true`.
+    Ни флага, ни env для выбора модели не существует. Подробности — `references/harness-facts.md`.
+13. **Побочные эффекты `settings: disabled: true`**: подтвердить, что у воркера остаются креды (строка
+    `credentials` отдельная) и что провайдерские профили pi-ai (zai/yadro/openrouter) работают, если
+    переписаны в патч; проверить, не нужен ли воркеру какой-то из остальных settings-неймспейсов.
 
 ## 10. Out of scope (v1)
 
@@ -427,6 +436,9 @@ Hermes; DSH-automations; model-invoked скиллы; публикация пак
 | Шим `dsh` делает `cd $DSH_REPO` перед запуском; headless берёт cwd сессии из `process.cwd()`, поля cwd в его Config нет | `~/.local/bin/dsh`, `packages/bundle/headless/src/index.ts:39-40,187` |
 | `!!js` в overlay-патче вычисляется; `--dump-config` вычисленные значения не печатает | проба №2, `references/harness-facts.md` |
 | Симлинкнутые каталоги скиллов обнаруживаются; `customSkillDirs` добавляются независимо от `includeDefaultRoots` | проба №1/№6, `packages/skill/skill-filesystem/src/index.ts:250-258` |
+| Модель выбирается **только** строкой `agent-default-model` (`provider` + `model`); headless читает её один раз и пинит на весь прогон | `packages/bundle/headless/src/index.ts:180,188,190-191`, `packages/core/agent-default-model/src/index.ts:41-46` |
+| `settings.yaml` **перебивает** композицию и `--patch` (settings регистрируется как `base`-слой, пользовательский документ — поверх) | `packages/settings/settings/src/index.ts:479-483,748`, `packages/core/agent-default-model/tests/agent-default-model.spec.ts:44-57` |
+| Ни флага, ни env для выбора модели нет; `settings: disabled: true` убирает пользовательский слой | `apps/cli/src/args.ts:145-149`, `packages/bundle/headless/src/startup.ts:31-56`, `packages/settings/settings/src/index.ts:484-495` |
 | `sandbox-policy`: ровно `mode` + `workspaceRoot`; корень берётся из cwd сессии | `packages/sandbox/sandbox-policy/src/index.ts:111-116,167` |
 | `workspace-write` = `{workspaceRoot, /tmp, tmpdir}`; запись вне — отказ (fs + ядро) | `packages/sandbox/sandbox/src/roots.ts:52-55`, `packages/fs/fs-sandbox/src/index.ts:122-144` |
 | Чтение не ограничено ни в одном режиме | `packages/fs/fs-sandbox/src/index.ts:1-8` |

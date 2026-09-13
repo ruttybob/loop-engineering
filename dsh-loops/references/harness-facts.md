@@ -109,3 +109,45 @@ cd <home>
   `~/.dsh` (`settings.yaml` / `.credentials.yaml`), а не из `.env` чекаута. Обход шима не ломает доступ к моделям.
 - `~/.local/bin/dsh` поддерживает `DSH_REPO` — путь к чекауту можно переопределить (например, на пиннутый
   worktree); машиносвязка воркера должна брать путь оттуда же, а не хардкодить `~/pets/...`.
+
+---
+
+## Проба №12: выбор модели на воркера
+
+**Вопрос.** Можно ли закрепить конкретную модель за прогоном воркера, независимо от интерактивных настроек?
+
+**Метод.** Чтение исходников LLM-строк, `agent-default-model`, `settings-file` и headless-раннера; разбор
+`~/.dsh/settings.yaml` (извлекались только маршруты и id моделей).
+
+**Результат.**
+- **Ни CLI-флага, ни env-переменной для выбора модели не существует.** Headless разбирает лишь позиционный
+  `task` (`packages/bundle/headless/src/startup.ts:31-56`), а единственный селектор — строка
+  `agent-default-model` (`provider` + `model`), которую раннер читает один раз и пинит на весь прогон
+  (`packages/bundle/headless/src/index.ts:180,188,190-191`).
+- **`settings.yaml` перебивает композицию и `--patch`.** `settings` регистрируется как `base`-слой, а
+  пользовательский документ накладывается поверх (`packages/settings/settings/src/index.ts:479-483,748`;
+  тест `packages/core/agent-default-model/tests/agent-default-model.spec.ts:44-57`). Живые значения на этой
+  машине — `deepseek-official / deepseek-flash / reasoningEffort max`, поэтому наивный патч
+  `agent-default-model` **молча не сработал бы** — модель осталась бы прежней.
+- **Рабочий механизм — герметизация**: `settings: disabled: true` в воркерском патче + `agent-default-model`
+  с нужной парой; тогда источник — сам патч (`packages/settings/settings/src/index.ts:484-495`).
+- Альтернативы: перевести `settings.path` на документ в доме воркера (тоже герметично, но добавляет второй
+  файл настроек и второй источник истины) или отдельный `DSH_HOME` на воркера (тяжело — там же дерево профилей).
+  Выбран первый вариант: всё в одном патче, который едет с воркером.
+- **Усилие.** В схеме *селектора* `reasoningEffort` есть только у settings, но у строки провайдера
+  `llm-deepseek` одноимённое поле есть в `Config` — значит пинится патчем. Профили pi-ai
+  (`zai`/`yadro`/`openrouter`) — конфиг строки `llm-pi-ai`; при `settings: disabled` их надо переписать в патч.
+
+**Доступное меню на этой машине** (из `~/.dsh/settings.yaml`; только маршруты и id моделей):
+
+| Маршрут | Модели |
+|---|---|
+| `deepseek-official` | дефолт `deepseek-flash`, каталог задаётся кодом пакета |
+| `zai` | `glm-5.3`, `glm-5.3-flash` |
+| `yadro` | `Qwen3.6-35B-A3B-FP8`, `DeepSeek-V4-Flash` |
+| `openrouter` | `openai/gpt-5.6-sol`, `openai/gpt-5.6-sol-pro`, `~anthropic/claude-fable-latest`, `moonshotai/kimi-k3`, `qwen/qwen3.8-max-0902`, `tencent/hy4-preview` |
+
+**Следствие.** `worker.yaml.models` — пары «маршрут + id». Скаффолд пишет `settings: disabled: true` +
+`agent-default-model` + (при необходимости) провайдерскую строку. Воркер становится **иммунен к переключению
+модели в GUI** — это и есть воспроизводимость, но плата в том, что смена провайдера/ключа требует перегенерации
+воркерского патча (`looping-ops install` или повторный скаффолд).
