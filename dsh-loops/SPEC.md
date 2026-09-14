@@ -160,20 +160,23 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
 | `tools` | `mode: native` | `code-runtime` (PTC) не изолирован — `import('node:fs')` обходит sandbox; в native он не виден модели |
 | `approval` | `policy: never` | в headless нет ответчика: `ask` даёт `unavailable`, `never` — детерминированный отказ; модель не жжёт ходы на эскалации |
 | `sandbox-policy` | `mode: workspace-write`, `workspaceRoot: process.cwd()` | зона записи = дом; **запись вне неё отклоняется** (fs и ядро). `process.cwd()` здесь = cwd сессии — то есть дом **только при прямой инвокации** (§2.4) |
+| `permission` | своя таблица пресетов (`looping: workspace-write + never`) + `defaultPreset: looping` | сервис пресетов **падает на boot**, если дефолты sandbox+approval не совпадают ни с одним пресетом; дефолтная таблица знает только `workspace-write+ask` и `danger-full-access+never` — без этой строки воркер не стартует (проба №10) |
 | `skill-filesystem` | `includeDefaultRoots: false`, `customSkillDirs: [cwd + '/skills']` | воркер видит только свои процедуры — воспроизводимость |
 | `session-persistence-jsonl` | `root: cwd + '/sessions'` | Q17: интерактивная история не тонет в автоматическом шуме |
 | `storage-json` | `root: cwd + '/storages'` | то же |
 | `settings` | `disabled: true` | **обязательно для пиннинга модели**: без этого пользовательский `settings.yaml` перебивает композицию, и выбор модели молча игнорируется |
 | `agent-default-model` | `provider` + `model` из `worker.yaml.models` | единственный селектор модели; в headless нет ни флага, ни env для неё |
 | провайдерская строка (`llm-deepseek` / `llm-pi-ai`) | `reasoningEffort` (deepseek) / `providers` (pi-ai) | усилие и профили pi-ai задаются здесь; `reasoningEffort` есть и на строке провайдера, хотя в схеме *селектора* его нет |
-| `hooks` (`tools/pre-execute`) | правила из `hooks/pre-execute.yaml` — **только L2** | механический запрет `git push`, `gh pr create/merge`, `--force` |
-| `tool-subagent*`, `tool-workflow`, `tool-ralph`, `tool-goal`, `tool-web` | `disabled: true` | воркер — не оркестратор |
+| `hooks` (`hooks-claude-code`, только L2) | `insert:`-строка, `configPath` → `hooks/hooks.json` | механический запрет `git push`, `gh pr create/merge`, `--force`; deny в headless блокирует bash-команду до исполнения (проба №7) |
+| `tool-subagent-control`, `tool-subagent-list-agents`, `tool-subagent`, `tool-subagent-fork`, `tool-workflow`, `tool-goal`, `tool-ralph`, `tool-web` | `disabled: true` | воркер — не оркестратор (точные id — проба №5) |
 
 `system-prompt` не патчим: роль живёт в воркерском скилле, задача — в аргументе `run.sh`.
 Пиннинг `tools`/`approval`/`sandbox-policy` литеральными значениями делает окружение воркера детерминированным:
-экспортированные в шелле `DSH_TOOLS_MODE` / `DSH_PERMISSION_MODE` перестают влиять (проверяется пробой №10).
+экспортированные в шелле `DSH_TOOLS_MODE` / `DSH_PERMISSION_MODE` не влияют (проба №10: дампы с env и без
+идентичны; `DSH_TOOLS_MODE` в коде вообще не существует, `DSH_PERMISSION_MODE` читает только subagent-acp).
 `!!js` в overlay-патче вычисляется (проба №2), поэтому `process.cwd()`-идиомы переносимы между машинами;
-`--dump-config` вычисленные значения не показывает — их проверяет живой прогон.
+`--dump-config` вычисленные значения не показывает и сервисы не конструирует — пиннинги проверяют по
+литералам, а жизнеспособность композиции — живым boot (проба №10).
 
 **Модели по умолчанию (v1)** — значения `worker.yaml.models`, подтверждены владельцем:
 
@@ -407,8 +410,12 @@ export async function readWorker(home) {
 3. ✅ **РЕШЕНО.** `sandbox-policy`: один `workspaceRoot`; зона записи = `{root, /tmp, tmpdir}`; запись вне —
    отказ (fs: `FS_SANDBOX_DENIED`; bash: отказ ядра); чтение не ограничено; `ask` в headless → fail-closed
    `unavailable` без зависания; `never` → авто-отказ. Множественных корней нет.
-4. Полный набор ключей `session-persistence-jsonl` (`root` + `compression`?).
-5. Точные id строк, которые выключаем (`tool-subagent*`, `tool-workflow`, `tool-ralph`, `tool-goal`, `tool-web`).
+4. ✅ **РЕШЕНО.** `session-persistence-jsonl`: `{root (required, без дефолта), compression?: 'zstd'|'none'
+   (дефолт zstd)}`; `storage-json`: `{root (required)}`. Замена одного `root` полна; литеральные корни видны
+   в `--dump-config`. Полные наборы ключей всех переопределяемых строк — `references/harness-facts.md`.
+5. ✅ **РЕШЕНО.** Восемь id: `tool-subagent-control`, `tool-subagent-list-agents`, `tool-subagent`,
+   `tool-subagent-fork`, `tool-workflow`, `tool-goal`, `tool-ralph`, `tool-web`. Механизм — флаг строки патча
+   `disabled: true` (тот же, что `settings: disabled: true`). Живо: модель видит 13 тулов, отключённых нет.
 6. ✅ **РЕШЕНО.** При `includeDefaultRoots: false` воркер видит только свои `customSkillDirs`; дефолты давали
    57 скиллов (пользовательские + bundled). Ничего нужного не теряется — это и даёт воспроизводимость.
 7. **hooks `tools/pre-execute`**: точный id плагина, формат файла правил (`hooks/pre-execute.yaml`), совместимость
@@ -417,10 +424,15 @@ export async function readWorker(home) {
    `.gitignore`, корректность `git worktree remove` в `ctl.mjs remove`.
 9. **Сетевой доступ из sandbox**: нужен ли он агенту вообще (по дизайну публикует `run.sh`, а не агент) —
    проба информационная.
-10. **Детерминизм окружения воркера**: экспортированные `DSH_TOOLS_MODE`/`DSH_PERMISSION_MODE` не влияют на
-    воркера, потому что патч переписывает `tools`/`approval`/`sandbox-policy` целиком — подтвердить `--dump-config`.
-11. Что именно видит и делает `code-runtime`, если `DSH_TOOLS_MODE` случайно выставлен в `both`/`ptc`
-    (ожидаем: ни на что не влияет при `tools.mode: native` — подтвердить).
+10. ✅ **РЕШЕНО.** Дампы с `DSH_TOOLS_MODE=ptc DSH_PERMISSION_MODE=danger-full-access` и без них идентичны —
+    env на композицию не влияет. `DSH_TOOLS_MODE` в коде чекаута не существует вовсе; `DSH_PERMISSION_MODE`
+    читает только subagent-acp (для дочерних процессов). **Фальсификация в этой пробе:** живой boot с парой
+    `workspace-write + never` падает на `permission-presets` («composed sandbox and approval defaults match no
+    preset») — патч воркера обязан переопределять строку `permission` (см. §2.5). Ещё факт: `--dump-config`
+    сервисы не конструирует, поэтому живой boot обязателен как проверка.
+11. ✅ **РЕШЕНО.** При `tools.mode: native` `run_code` не виден модели, хотя headless-бандл монтирует
+    code-runtime (живой список — 13 тулов, без `run_code`). Наблюдение для Task 4: в списке остались
+    `exit_plan_mode` и `job_*` — решить при написании шаблона патча.
 12. ✅ **РЕШЕНО.** Модель пинится только через `agent-default-model` (пары «маршрут + id»); **`settings.yaml`
     перебивает любую композицию и `--patch`**, поэтому воркерский патч обязан содержать `settings: disabled: true`.
     Ни флага, ни env для выбора модели не существует. Подробности — `references/harness-facts.md`.
@@ -461,3 +473,8 @@ Hermes; DSH-automations; model-invoked скиллы; публикация пак
 | Сессии и storages — конфиг-поля (`root`), переопределяемы патчем | `packages/bundle/base/cordis.patch.yml:110-113, 148-151` |
 | Headless: ответ только в stdout, exit 0 только при `completed`, `--workdir` не существует | `packages/bundle/headless/src/index.ts:187,208,212` |
 | Скиллы пресета видны через mount `skill-filesystem` с `customSkillDirs` | `~/.dsh/.agent-presets/addyosmani/agent.cordis.yml:268-288`, `packages/skill/skill-filesystem/src/index.ts:49-89` |
+| `permission-presets` падает на boot, если дефолты sandbox+approval не совпадают ни с одним пресетом; воркерский патч обязан нести строку `permission` со своей таблицей + `defaultPreset` | проба №10 (живой boot), `packages/interaction/permission-presets/src/index.ts:193-196` |
+| `--dump-config` композитит дерево, но **не конструирует сервисы** — ошибки сервисов видит только живой boot | проба №10, `references/harness-facts.md` |
+| `DSH_TOOLS_MODE` в коде чекаута не существует; `DSH_PERMISSION_MODE` читает только subagent-acp (дочерние процессы) | проба №10, `packages/subagent/subagent-acp/src/run.ts:49` |
+| `disabled: true` — общий флаг строки патча; восемь выключаемых id перечислены в §9 №5 | `vendor/include/src/index.ts:151`, проба №5 |
+| Полные наборы ключей строк sessions/storages/tools/approval/sandbox/skills/permission/hooks — в `references/harness-facts.md` (Task 2) | проба №4 |

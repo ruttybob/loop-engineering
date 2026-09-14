@@ -151,3 +151,111 @@ cd <home>
 `agent-default-model` + (при необходимости) провайдерскую строку. Воркер становится **иммунен к переключению
 модели в GUI** — это и есть воспроизводимость, но плата в том, что смена провайдера/ключа требует перегенерации
 воркерского патча (`looping-ops install` или повторный скаффолд).
+
+---
+
+## Task 2: конфиги и детерминизм (пробы №4, №5, №10, №11)
+
+Пробы выполнены 2026-09-14, профиль `headless`, патч-прототип `/tmp/looping-probe/task2.patch.yml`,
+инвокация прямая (tsx + bin.ts). Протокол с ожиданиями зафиксирован до прогонов (`PROTOCOL-task2.md`).
+
+### Главная находка: патч `workspace-write` + `never` не поднимается без строки `permission`
+
+**Вопрос.** Поднимается ли воркер с пиннингом `approval.policy: never` + `sandbox-policy.mode: workspace-write`?
+
+**Метод.** Живой boot headless с прототипом воркерского патча; чтение
+`packages/interaction/permission-presets/src/index.ts`.
+
+**Результат.** Boot упал: `permission: composed sandbox and approval defaults match no preset; configure
+defaultPreset explicitly`. Дефолтная таблица пресетов (base-патч, строка `permission`) знает только
+`read-only+ask`, `workspace-write+ask`, `danger-full-access+never`. Пара воркера
+`workspace-write`+`never` резолвится в `custom`, а конструктор `PermissionPresetService` на этом **бросает
+ошибку** (`index.ts:193-196`) — процесс не стартует. При этом `--dump-config` прошёл нормально: **dump
+композитит дерево, но не конструирует сервисы** — ошибки сервисов видит только живой boot.
+
+**Следствие.** Воркерский `profile.patch.yml` обязан дополнительно переопределять строку `permission`:
+
+```yaml
+- id: permission
+  config:
+    presets:
+      looping:
+        sandbox: workspace-write
+        approval: never
+        name: looping
+        description: 'Worker: write inside its home only; every ask auto-rejected.'
+    defaultPreset: looping
+```
+
+После добавления живой boot проходит. Побочный эффект для Task 4: патч заменяет config строки целиком,
+поэтому в шаблоне `profile.patch.yml.tpl` строка `permission` переписывает таблицу пресетов полностью.
+
+### Проба №4 — полные наборы ключей переопределяемых строк
+
+**Метод.** Чтение `Config`-схем плагинов; проверка замен по `--dump-config` (литеральные пути в патче).
+
+**Результат.** Полный набор ключей каждой переопределяемой строки:
+
+| Строка (id) | Ключи Config | Дефолты |
+|---|---|---|
+| `tools` | `mode` ('native'\|'ptc'\|'both'), `maxParallelSubCalls` | `native`, 10 |
+| `approval` | `policy` ('ask'\|'never') | `ask` |
+| `sandbox-policy` | `mode` ('read-only'\|'workspace-write'\|'danger-full-access'), `workspaceRoot` | `read-only`, `process.cwd()` |
+| `skill-filesystem` | `providerName`, `includeDefaultRoots`, `dshHome`, `agentsHome`, `customSkillDirs`, `watch`, `watchUsePolling`, `watchStabilityThresholdMs`, `watchPollIntervalMs`, `watchMaxProjects`, `watchFollowSymlinks`, `bundledSkillDir` | `filesystem`, `true`, `$DSH_HOME`, `$DSH_AGENTS_HOME`, `[]`, `true`, `false`, … |
+| `session-persistence-jsonl` | `root`, `compression` ('zstd'\|'none') | root **без дефолта** (required), `zstd` |
+| `storage-json` | `root` | root **без дефолта** (required) |
+| `settings` | (строка плагина settings-file: `path`, `dshHome`, `watch`, `debounceMs`) | воркер выключает строку целиком: `disabled: true` |
+| `agent-default-model` | `provider`, `model` | без дефолта в схеме селектора |
+| `permission` | `presets` (таблица), `defaultPreset` | таблица трёх пресетов (см. выше) |
+| `hooks-claude-code` | `configPath`, `pluginRoot`, `projectDir`, `defaultTimeoutMs`, `stderrSummaryMaxChars` | configPath required, timeout 600000 |
+
+`--dump-config` показал наши литеральные `root` в строках sessions/storages, лишних ключей replace не внёс —
+замена одного `root` полна, `compression` можно не писать (дефолт `zstd` совпадает с поведением base).
+
+**Следствие.** Replace-семантика для воркерских строк — переписать `root` у sessions/storages, `mode`/`policy`/
+`workspaceRoot`/пресеты у остальных; списки выше — основа для `profile.patch.yml.tpl` (Task 4).
+
+### Проба №5 — точные id строк для `disabled: true`
+
+**Метод.** Grep `- id:` по `packages/bundle/base/cordis.patch.yml`; патч с восемью disable-строками;
+`--dump-config`; живой прогон с просьбой перечислить тулы.
+
+**Результат.** Полный список id (base-патч, строки 246-450): `tool-bash`, `tool-pwsh`, `tool-jobs`,
+`tool-fs`, `tool-fs-search`, `tool-skill`, `tool-subagent-control`, `tool-subagent-list-agents`,
+`tool-subagent`, `tool-subagent-fork`, `tool-workflow`, `tool-result-pruner`, `tool-todo`, `tool-goal`,
+`tool-ralph`, `web`, `web-search-deepseek`, `web-fetch-http`, `tool-web`. Восемь строк из спеки — это ровно:
+`tool-subagent-control`, `tool-subagent-list-agents`, `tool-subagent`, `tool-subagent-fork`,
+`tool-workflow`, `tool-goal`, `tool-ralph`, `tool-web`. Механизм выключения — флаг **строки патча**
+`disabled: true` (`vendor/include/src/index.ts:151`), тот же, что `- id: settings; disabled: true` (плагин
+пользовательских настроек не монтируется вовсе, а не «настройки пустые»). Дамп показал `disabled: true` на
+всех восьми; живой прогон: модель видит **13 тулов** (bash, edit, exit_plan_mode, glob, grep, job_kill,
+job_list, job_output, read, read_image, skill, todo_write, write) — ни одного отключённого.
+
+**Наблюдение для Task 4 (не решение).** В живом списке остались `exit_plan_mode` и `job_*` — скаффолд может
+захотеть выключить и их; решить при написании шаблона.
+
+### Проба №10 — детерминизм окружения воркера
+
+**Метод.** `--dump-config` дважды: без env и с `DSH_TOOLS_MODE=ptc DSH_PERMISSION_MODE=danger-full-access`;
+diff; grep исходников по обеим переменным.
+
+**Результат.** Дампы **идентичны** (байт в байт) — литеральные значения патча выигрывают. По исходникам:
+`DSH_TOOLS_MODE` в коде чекаута **не встречается вообще** (только архивные заметки) — переменная-призрак;
+`DSH_PERMISSION_MODE` читает только `packages/subagent/subagent-acp/src/run.ts` — передаётся **дочернему**
+харнессу при spawn, главный процесс CLI её не читает. Строки `tools`/`approval`/`sandbox-policy` env не читают.
+
+**Следствие.** §2.5 подтверждена и усилена: детерминизм даёт и герметичность патча, и то, что мешать
+нечему — одобренных env-ручек для этих строк в CLI не существует.
+
+### Проба №11 — виден ли `run_code` при `tools.mode: native`
+
+**Метод.** Исходник: `run_code` добавляется в видимые только при `modeFor(scope) !== 'native'`
+(`packages/core/tools/src/index.ts:1177-1180`); headless-бандл монтирует `code-runtime`
+(`packages/bundle/headless/cordis.patch.yml:20-21`). Живой прогон: «перечисли тулы; если есть run_code —
+вызови».
+
+**Результат.** В живом списке из 13 тулов `run_code` **отсутствует**; модель подтвердила «No run_code exists».
+Code-runtime смонтирован, но при native транспорт не проецируется в список тулов.
+
+**Следствие.** §2.5 подтверждена: `tools.mode: native` прячет PTC-обход песочницы от модели; изоляция не
+зависит от того, что плагин code-runtime смонтирован бандлом.

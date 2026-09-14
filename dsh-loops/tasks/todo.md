@@ -29,7 +29,7 @@ Brief уезжают в чекаут); при `includeDefaultRoots: false` ви�
 
 ---
 
-### [ ] Task 2: Пробы конфигов и детерминизма
+### [x] Task 2: Пробы конфигов и детерминизма
 
 **Description:** Пробы №4, №5, №10, №11: полный набор ключей `session-persistence-jsonl` и `storage-json`
 (replace-семантика требует перечислить все); точные row id для выключения (`tool-subagent*`, `tool-workflow`,
@@ -37,12 +37,21 @@ Brief уезжают в чекаут); при `includeDefaultRoots: false` ви�
 `DSH_TOOLS_MODE`/`DSH_PERMISSION_MODE` не влияют на воркера); `code-runtime` не виден модели при `tools.mode: native`.
 
 **Acceptance criteria:**
-- [ ] Для каждой переопределяемой строки выписан полный набор ключей с дефолтами
-- [ ] Список id для `disabled: true` подтверждён по base-патчу (не по памяти)
-- [ ] `--dump-config` с выставленными env-переменными показывает литеральные значения нашего патча
-- [ ] Зафиксировано, виден ли `run_code` модели при `native`
+- [x] Для каждой переопределяемой строки выписан полный набор ключей с дефолтами
+- [x] Список id для `disabled: true` подтверждён по base-патчу (не по памяти)
+- [x] `--dump-config` с выставленными env-переменными показывает литеральные значения нашего патча
+- [x] Зафиксировано, виден ли `run_code` модели при `native`
 
-**Verification:** `dsh --profile <temp> --patch <temp>.yml --dump-config` и разбор вывода; записи в `harness-facts.md`
+**Результат:** все четыре ожидания подтверждены; главная находка — **фальсификация**: живой boot с парой
+`workspace-write + never` падает на `permission-presets` (дефолтная таблица пресетов такой пары не знает),
+поэтому воркерский патч обязан переопределять строку `permission` (своя таблица + `defaultPreset`) — спека
+§2.5 дополнена. Также: `--dump-config` не конструирует сервисы (живой boot обязателен); `DSH_TOOLS_MODE` в
+коде не существует, `DSH_PERMISSION_MODE` читает только subagent-acp; при native модель видит 13 тулов без
+`run_code` и без всех отключённых; полные наборы ключей строк — в `references/harness-facts.md` (Task 2).
+Спека поправлена: §2.5 (строка `permission`, hooks-строка, точные id), §9 (№4/№5/№10/№11), §11.
+
+**Verification:** `--dump-config` (два прогона, diff с env и без — идентичен) + живые boot-прогоны на профиле
+`headless`; записи в `references/harness-facts.md`
 
 **Dependencies:** None · **Files:** `dsh-loops/references/harness-facts.md` · **Scope:** S
 
@@ -187,9 +196,10 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 ### [ ] Task 9: `scripts/scaffold.mjs` (L1) + скилл `looping-scaffold`
 
 **Description:** Из дома со спекой: профиль (`package.json` с bundles), `profile.patch.yml` (пиннинг
-`tools`/`approval`/`sandbox-policy`/`skill-filesystem`/`session-persistence-jsonl`/`storage-json` + disable-строки),
-`run.sh` (cd, pause-check, вызов dsh, Brief, `run.log`, envelope, `post-run.sh`, явный PATH), скилл maker из
-шаблона и спеки, spine из cobus-шаблонов, печать строк триггеров (cron с маркером `# looping:<id>`, launchd `com.looping.<id>`).
+`tools`/`approval`/`sandbox-policy`/`permission`/`skill-filesystem`/`session-persistence-jsonl`/`storage-json` +
+disable-строки; строка `permission` обязательна — проба №10), `run.sh` (cd, pause-check, вызов dsh, Brief,
+`run.log`, envelope, `post-run.sh`, явный PATH), скилл maker из шаблона и спеки, spine из cobus-шаблонов,
+печать строк триггеров (cron с маркером `# looping:<id>`, launchd `com.looping.<id>`).
 
 **Acceptance criteria:**
 - [ ] Повторный запуск идемпотентен и НЕ трогает `post-run.sh`
