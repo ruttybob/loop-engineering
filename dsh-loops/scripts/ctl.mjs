@@ -15,7 +15,7 @@
  * exists; trigger = the marker `# looping:<id>` in `crontab -l` output (cron) or
  * the plist ~/Library/LaunchAgents/com.looping.<id>.plist (launchd).
  */
-import { readFile, readdir, stat, writeFile, access } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile, access, realpath } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +73,39 @@ async function lastRun(home) {
   return parse(await readFile(path.join(runsDir, files[files.length - 1]), 'utf8'));
 }
 
+/** L2 worktree state — facts, not files (mirrors scaffold.mjs step 0). */
+async function worktreeFacts(home, w) {
+  const repo = w.source.config.repo;
+  const wt = path.join(home, 'worktree');
+  const wtKey = path.join(await realpath(home), 'worktree'); // git registers real paths
+  const list = spawnSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+  const registered = list.status === 0 && list.stdout.split('\n').some((l) => l === `worktree ${wtKey}`);
+  const dirThere = await exists(wt);
+  if (registered && dirThere) {
+    const st = spawnSync('git', ['-C', wt, 'status', '--porcelain'], { encoding: 'utf8' });
+    const lines = st.stdout.split('\n').filter(Boolean);
+    return { state: lines.length === 0 ? 'clean' : 'dirty', dirty: lines.length };
+  }
+  if (registered && !dirThere) return { state: 'stale (registered, directory missing — install recreates)' };
+  if (!registered && dirThere) return { state: 'stale (directory exists, not registered)' };
+  return { state: 'missing (install creates it)' };
+}
+
+/** The worker's single open PR (AYCE) — url, null for none, 'unavailable'. */
+function openPr(home, w) {
+  const gh = process.env.GH_BIN ?? 'gh';
+  const r = spawnSync(gh,
+    ['pr', 'list', '--head', `looping/${w.id}`, '--state', 'open', '--json', 'number,url'],
+    { encoding: 'utf8', cwd: path.join(home, 'worktree') });
+  if (r.status !== 0) return 'unavailable';
+  try {
+    const prs = JSON.parse(r.stdout);
+    return prs[0]?.url ?? null;
+  } catch {
+    return 'unavailable';
+  }
+}
+
 async function findHome(id) {
   // workers live in cwd/.loops, ~/loops, or configured roots
   const roots = [process.cwd()];
@@ -123,12 +156,25 @@ async function cmdStatus(all) {
     const [profile, trigger, run] = await Promise.all([
       profileExists(w.id), triggerInstalled(w), lastRun(home),
     ]);
+    let extra = '';
+    if (w.autonomy === 'L2') {
+      const facts = await worktreeFacts(home, w);
+      const pr = openPr(home, w);
+      const used = Array.isArray(run?.attempts) ? run.attempts.length : 0;
+      const cap = w.retries ?? 3;
+      extra =
+        `  branch:   looping/${w.id} (base ${w.isolation?.baseBranch ?? '?'})\n` +
+        `  pr:       ${pr === null ? 'none open' : pr === 'unavailable' ? 'gh unavailable' : pr}\n` +
+        `  worktree: ${facts.state}${facts.dirty ? ` (${facts.dirty} files)` : ''}\n` +
+        `  attempts: ${used}/${cap} last tick${run?.escalated ? ' (escalated — item quarantined)' : ''}\n`;
+    }
     console.log(
       `${w.id}  ${w.autonomy} ${w.mode}  status=${w.status}${w.paused ? ' PAUSED' : ''}\n` +
       `  home:    ${home}\n` +
       `  profile: ${profile ? 'yes' : 'MISSING (~/.dsh/profiles/' + w.id + ')'}\n` +
       `  trigger: ${trigger ? `installed (${w.trigger.type})` : `not installed (${w.trigger.spec})`}\n` +
-      `  last:    ${run ? `${run.ts} exit=${run.exitCode} brief=${run.brief}` : 'no runs yet'}`
+      `  last:    ${run ? `${run.ts} exit=${run.exitCode} brief=${run.brief}` : 'no runs yet'}\n` +
+      extra
     );
   }
 }
@@ -149,6 +195,32 @@ async function cmdInstall(id) {
     console.log(`created profile stub ~/.dsh/profiles/${id}/package.json`);
   } else {
     console.log(`profile ~/.dsh/profiles/${id} already exists`);
+  }
+  // L2 machine-binding: (re)create the worktree — a new machine clones the
+  // home without it (gitignored), and a crashed tick can leave a stale
+  // registration. Mirrors scaffold.mjs step 0: never reset a live branch.
+  if (w.autonomy === 'L2') {
+    if (!w.isolation?.baseBranch) fail('L2 worker without isolation.baseBranch — fix worker.yaml first');
+    const repo = w.source.config.repo;
+    const wt = path.join(home, 'worktree');
+    const wtKey = path.join(await realpath(home), 'worktree'); // git registers real paths
+    const list = spawnSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+    const registered = list.status === 0 && list.stdout.split('\n').some((l) => l === `worktree ${wtKey}`);
+    const dirThere = await exists(wt);
+    if (registered && dirThere) {
+      console.log(`worktree already in place — left untouched (${wt})`);
+    } else if (dirThere && !registered) {
+      fail(`worktree path ${wt} exists but is not registered — stale; recover with 'git -C ${repo} worktree remove --force ${wt}' (or delete the directory), then re-run`);
+    } else {
+      if (registered && !dirThere) {
+        spawnSync('git', ['-C', repo, 'worktree', 'prune'], { encoding: 'utf8' });
+      }
+      const add = spawnSync('git',
+        ['-C', repo, 'worktree', 'add', '-B', `looping/${id}`, wt, w.isolation.baseBranch],
+        { encoding: 'utf8' });
+      if (add.status !== 0) fail(`git worktree add failed: ${add.stderr.trim()}`);
+      console.log(`created worktree ${wt} (branch looping/${id} at ${w.isolation.baseBranch})`);
+    }
   }
   console.log('\nTrigger commands (run by hand, nothing was installed):');
   if (w.trigger.type === 'cron') {
@@ -181,7 +253,9 @@ async function cmdRemove(id) {
     console.log(`  rm ~/Library/LaunchAgents/com.looping.${id}.plist`);
   }
   if (w.autonomy === 'L2') {
+    console.log(`  gh pr close <n> -R <repo>   # if a PR is still open for looping/${w.id}`);
     console.log(`  git -C ${w.source.config.repo} worktree remove ${path.join(home, 'worktree')}`);
+    console.log(`  git -C ${w.source.config.repo} branch -D looping/${w.id}`);
   }
   console.log(`  rm -rf ~/.dsh/profiles/${id}`);
   console.log(`  rm -rf ${home}`);

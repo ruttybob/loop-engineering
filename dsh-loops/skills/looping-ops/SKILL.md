@@ -22,12 +22,25 @@ extra roots). Every row states facts, not files: profile presence is
 `# looping:<id>` marker in `crontab -l` output (cron) or the plist file
 (launchd); the last tick comes from the newest `runs/<ts>.json` envelope.
 
+L2 rows add four facts: the branch (`looping/<id>`, base branch from
+worker.yaml); the single open PR (its URL, "none open", or "gh
+unavailable" — say that plainly, it is a fact, not an error); the worktree
+state — `clean`, `dirty` (N files), `stale` (registered-but-missing or
+unregistered-but-present — `install` fixes the first kind), or `missing`;
+and the attempts trail of the last tick (`used/retries`, with
+`escalated — item quarantined` when the tick gave up on an item).
+
 Done when: the user saw the rows (or the honest "no workers" line).
 
 ## install
 
-Recreates the profile stub and prints the trigger commands. Nothing is
-installed — triggers are the human's hands (§2.3).
+Recreates the profile stub and prints the trigger commands. For an L2
+worker it also (re)creates the worktree: a new machine clones the home
+without it (gitignored) and a crashed tick can leave a stale registration
+(pruned, then recreated at the base branch). A live, registered worktree is
+left untouched — a re-install never resets the branch. Nothing is
+installed beyond the profile stub and the worktree — triggers are the
+human's hands (§2.3).
 
 Done when: the commands are in front of the user.
 

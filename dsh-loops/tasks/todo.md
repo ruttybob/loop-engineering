@@ -695,19 +695,34 @@ runsh-l2 11/11, publish 3/3, deny-push 20/20, registry
 
 ---
 
-### [ ] Task 19: `ctl.mjs` L2
+### [x] Task 19: `ctl.mjs` L2
 
 **Description:** `status` показывает ветку, URL открытого PR, состояние worktree (чистый/грязный/протух) и остаток
 попыток; `install` пересоздаёт worktree; `remove` печатает `git worktree remove` и снос ветки.
 
 **Acceptance criteria:**
-- [ ] Искусственно удалённый каталог worktree детектится как «протух»
-- [ ] `install` на новой машине воссоздаёт worktree идемпотентно
-- [ ] `remove` не выполняет команды сам (ФС и git не меняются)
+- [x] Искусственно удалённый каталог worktree детектится как «протух»
+- [x] `install` на новой машине воссоздаёт worktree идемпотентно
+- [x] `remove` не выполняет команды сам (ФС и git не меняются)
 
-**Verification:** прогоны на `ybg`; `git worktree list` до/после `remove` совпадает
+**Результат:** `ctl.mjs`: статус L2-строки — ветка (base из worker.yaml), единственный открытый PR (URL /
+«none open» / «gh unavailable» через seam `GH_BIN`), состояние worktree как ФАКТ (`clean` / `dirty (N files)` /
+`stale` двух видов: зарегистрирован-но-каталога-нет — чинится install'ом; каталог-есть-но-не-зарегистрирован /
+`missing`), попытки последнего тика (`used/retries` + пометка эскалации). `install` для L2 воссоздаёт worktree
+(зеркало step 0 скаффолда: зарегистрирован → не трогаем, ветку не сбрасываем; каталог есть без регистрации →
+отказ с командой восстановления; регистрация есть, каталога нет → `git worktree prune` + `worktree add -B`
+на baseBranch — новая машина/краш тика). `remove` L2: печатает подсказку `gh pr close`, `git worktree remove`,
+`git branch -D looping/<id>` — ничего не исполняет. `looping-ops` — L2-строки статуса и install-семантика.
 
-**Dependencies:** Task 18 · **Files:** `scripts/ctl.mjs`, `skills/looping-ops/SKILL.md` · **Scope:** M
+**Verification:** RED→GREEN `scripts/ctl-l2.test.mjs` 5/5 (статус: ветка+URL PR+clean+2/3 escalated; нет PR +
+dirty; удалённый каталог → stale; install воссоздаёт после удаления — HEAD==base, повторный install не сбрасывает
+ветку при живом коммите; remove печатает worktree remove + branch -D, `git worktree list` и дом неизменны).
+Живьём на `ybg`: `ctl status` — оба воркера, L2-блок пробы (ветка looping/ybg-l2-probe base main, PR #8 URL,
+worktree clean, попытки 1/3); `ctl install` — «already in place — left untouched»; `ctl remove` — команды
+напечатаны, `git worktree list` до/после совпадает (1=1). Гейты: validate-pack 7/7+14, 12/12, все сьюты зелёные
+
+**Dependencies:** Task 18 · **Files:** `scripts/ctl.mjs`, `scripts/ctl-l2.test.mjs`,
+`skills/looping-ops/SKILL.md` · **Scope:** M
 
 ---
 
