@@ -66,6 +66,9 @@ attempt=1
 pass=false
 escalated=false
 infra=""
+noop=false
+pass_attempt=0
+pass_nonce=""
 attempts_tsv="runs/.attempts-$ts"
 : > "$attempts_tsv"
 diff_base="{{isolation_base_branch}}"
@@ -83,6 +86,21 @@ while [ "$attempt" -le "$retries" ] && [ "$pass" = false ]; do
   LAUNCH --profile {{id}} --patch "$PWD/profile.patch.yml" \
     "{{maker_directive_l2}} tick=$ts attempt=$attempt.$cont" \
     2>>run.log | tee "briefs/$ts-$attempt.md" >> run.log || mrc=$?
+
+  # A tick that changed nothing has nothing to verify — the maker may be
+  # honestly reporting a budget stop or an empty frontier. Skipping the
+  # verifier keeps the verdict meaningful (it judges a delta, not a void)
+  # and saves a session. A no-op tick is not a failure.
+  last_verified="$(cat runs/verified-base 2>/dev/null || printf '%s' '{{isolation_base_branch}}')"
+  last_verified_sha="$(git -C worktree rev-parse --verify -q "$last_verified" 2>/dev/null || printf '')"
+  wt_head="$(git -C worktree rev-parse HEAD 2>/dev/null || printf '')"
+  if [ -n "$wt_head" ] && [ "$wt_head" = "$last_verified_sha" ] \
+    && [ -z "$(git -C worktree status --porcelain 2>/dev/null)" ]; then
+    printf '%s\t%s\t%s\t%s\n' "$attempt" "$mrc" "0" "noop" >> "$attempts_tsv"
+    printf '[%s] no-op tick: nothing changed since the last verified point — verifier skipped\n' "$ts" >> run.log
+    noop=true
+    break
+  fi
 
   # 2. VERIFIER — fresh session, its patch on top of the maker patch
   #    (§2.4); stdout+stderr land in the verify log, the verdict file is
@@ -117,6 +135,8 @@ while [ "$attempt" -le "$retries" ] && [ "$pass" = false ]; do
 
   if [ "$verdict" = "pass" ]; then
     pass=true
+    pass_attempt=$attempt
+    pass_nonce=$nonce
     # Keep the verified change as a local commit (no push: publish is
     # run.sh-only, §2.11); the sha becomes the next diff base.
     if git -C worktree add -A >>run.log 2>&1 \
@@ -129,7 +149,7 @@ while [ "$attempt" -le "$retries" ] && [ "$pass" = false ]; do
 done
 
 final_rc=0
-if [ "$pass" = false ]; then
+if [ "$pass" = false ] && [ "$noop" = false ]; then
   final_rc=1
   if [ -z "$infra" ]; then
     # Escalation (§2.4): run-log entry, human-needed Brief, quarantine the
@@ -153,18 +173,44 @@ if [ "$pass" = false ]; then
   fi
 fi
 
-# Machine envelope (§2.6): models of both steps, every attempt, escalation.
+# PUBLISH — outside any agent session, only after a nonce-valid pass and
+# only when the worker opted in (§2.11). A refusal fails the tick: the
+# change stays committed in the worktree, but the human must see that
+# publication did not happen.
+publish_note=""
+if [ "$pass" = true ] && grep -Eq '^publish:[[:space:]]*true' worker.yaml; then
+  if [ -f bin/publish.sh ]; then
+    if bash bin/publish.sh "$ts" "$pass_attempt" "$pass_nonce" "briefs/$ts-$pass_attempt.md" >>run.log 2>&1; then
+      publish_note="published"
+    else
+      publish_note="refused (see run.log)"
+      final_rc=1
+    fi
+  else
+    publish_note="bin/publish.sh missing (re-scaffold the home)"
+    final_rc=1
+  fi
+fi
+
+# Machine envelope (§2.6): models of both steps, every attempt, escalation,
+# publication result.
 end="$(date +%s)"
 "$NODE_BIN" -e '
   const fs = require("fs");
-  // With `node -e`, argv = [execPath, ...args] — no script path slot.
-  const [ts, tsv, start, end, finalRc, escalated, infra, pass] = process.argv.slice(1);
+  const [ts, tsv, start, end, finalRc, escalated, infra, pass, note, noop] = process.argv.slice(1);
   const attempts = fs.readFileSync(tsv, "utf8").trim().split("\n").filter(Boolean).map((line) => {
     const [n, makerExit, verifierExit, verdict] = line.split("\t");
     return { n: Number(n), makerExit: Number(makerExit), verifierExit: Number(verifierExit), verdict };
   });
   fs.unlinkSync(tsv);
   const last = attempts.length ? attempts[attempts.length - 1].n : 0;
+  let publish = null;
+  if (fs.existsSync("runs/.publish-" + ts)) {
+    publish = JSON.parse(fs.readFileSync("runs/.publish-" + ts, "utf8"));
+    fs.unlinkSync("runs/.publish-" + ts);
+  } else if (note) {
+    publish = { error: note };
+  }
   fs.writeFileSync("runs/" + ts + ".json", JSON.stringify({
     id: "{{id}}", autonomy: "L2", ts,
     exitCode: Number(finalRc), durationSec: Number(end) - Number(start),
@@ -173,14 +219,10 @@ end="$(date +%s)"
       maker: { provider: "{{maker_provider}}", model: "{{maker_model}}" },
       verifier: { provider: "{{verifier_provider}}", model: "{{verifier_model}}" },
     },
-    attempts, escalated: escalated === "true", infraAbort: infra || null,
+    attempts, escalated: escalated === "true", infraAbort: infra || null, publish,
+    noOpTick: noop === "true",
   }, null, 2) + "\n");
-' "$ts" "$attempts_tsv" "$start" "$end" "$final_rc" "$escalated" "$infra" "$pass"
-
-if [ "$pass" = true ] && grep -Eq '^publish:[[:space:]]*true' worker.yaml; then
-  # PUBLISH arrives with Task 17 (bin/publish.sh, outside the sandbox).
-  printf '[%s] publish is enabled but publish.sh arrives with Task 17 — nothing was pushed\n' "$ts" >> run.log
-fi
+' "$ts" "$attempts_tsv" "$start" "$end" "$final_rc" "$escalated" "$infra" "$pass" "$publish_note" "$noop"
 
 rm -rf "$lock"
 

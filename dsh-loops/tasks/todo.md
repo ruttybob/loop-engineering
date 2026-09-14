@@ -606,22 +606,50 @@ diff/log/add/commit/node/cat/`grep "git push"`/ls); `scaffold.test.mjs` 10/10 (L
 
 ---
 
-### [ ] Task 17: `bin/publish.sh` + вызов из `run.sh`
+### [x] Task 17: `bin/publish.sh` + вызов из `run.sh`
 
 **Description:** Публикация вне sandbox: коммит в worktree, push `looping/<id>`, `gh pr create` только если
 открытого PR нет, иначе долив в существующий; отказ без зелёного вердикта, на force-push, на пустой дифф,
 на пуш в baseBranch; авто-мержа нет; результат — в envelope.
 
 **Acceptance criteria:**
-- [ ] При `publish: false` не происходит ни пуша, ни PR (проверено `git ls-remote` и `gh pr list`)
-- [ ] Первый тик с `publish: true` создаёт ровно один PR; второй тик доливает в ту же ветку, второй PR не появляется
-- [ ] `--force` и пуш в baseBranch отклоняются скриптом
-- [ ] PR-заголовок/тело содержат ссылку на Brief и айтем
+- [x] При `publish: false` не происходит ни пуша, ни PR (проверено `git ls-remote` и `gh pr list`)
+- [x] Первый тик с `publish: true` создаёт ровно один PR; второй тик доливает в ту же ветку, второй PR не появляется
+- [x] `--force` и пуш в baseBranch отклоняются скриптом
+- [x] PR-заголовок/тело содержат ссылку на Brief и айтем
 
-**Verification:** прогон на `ybg` в обоих режимах; `gh pr list --state open` = 1; `git ls-remote` до/после при `publish: false`
+**Результат:** `templates/publish.sh.tpl` → `bin/publish.sh` (chmod 755, рендер только для L2).
+Отказы до любого действия: publish не включён; вердикт-файл нет/не pass/nonce неверен/item пуст
+(структурный node-парс с nonce — тот же бар, что в run.sh); `--force|--force-with-lease|-f` скан
+аргументов; лишние аргументы; незакоммиченный worktree; «нечего публиковать» (HEAD уже на
+`origin/looping/<id>`); ветка ≠ baseBranch структурно. Пуш `looping/<id>` без force; AYCE:
+`gh pr list --head <branch> --state open` → есть PR = долив, нет = `gh pr create` (заголовок
+`looping/<id>: <item> (tick <ts>)`, тело: item + путь Brief + тик + вердикт + 2КБ Brief'а);
+список PR не читается → отказ (не можем доказать отсутствие открытого — не создаём). Результат —
+`runs/.publish-<ts>` → поле `publish` конверта (отказ → `{error}` + exit 1 тика, изменение
+остаётся в worktree). Seams `GH_BIN`/`NODE_BIN` как `DSH_REPO`. **Попутная находка живого прогона
+(тик 2 упал в budget-stop):** no-op тик всё равно гонял верификатора по пустому диффу → фикс в
+`run.sh.l2.tpl`: worktree не изменился относительно `runs/verified-base` ∥ baseBranch → верификатор
+не зовётся, попытка `noop`, тик exit 0 с `noOpTick: true` (budget-stop/пустой фронттир — не
+неудача). Бюджетные счётчики пробы сброшены оператором по инструкции maker'а («решение за
+человеком: сбросить бюджет»).
 
-**Dependencies:** Task 16 · **Files:** `templates/publish.sh.tpl`, `scripts/scaffold.mjs`,
-`templates/run.sh.tpl` · **Scope:** M
+**Verification:** RED→GREEN `scripts/publish.test.mjs` 3/3 (сцена с bare-origin — настоящие офлайн-пуши,
+fake `gh` за seam `GH_BIN`: publish:false → 0 на origin+gh не зван; AYCE — 2 тика, PR один,
+`create` вызван раз, заголовок/тело с item и Brief; отказы: нет вердикта / fail / wrong nonce /
+force / publish:off / пустой дифф). `runsh-l2.test.mjs` 11/11 (+2 no-op кейса: пустой старт и после
+зелёного тика — верификатор не зовётся, verified-base не двигается). Живьём на `ybg-l2-probe`:
+базлайн publish:false — ls-remote 0, `gh pr list` `[]`; тик 1 (`publish: true`) → **PR #8 создан**
+(`looping/ybg-l2-probe: dsh-t28.11`, тело с Brief), ветка bacce83 на origin; тик 2 → **долив**:
+`created: false`, тот же PR #8, коммит f96d7d2 сверху, открытых PR ровно 1; живые отказы:
+`--force` → «force push is forbidden», повторный publish того же состояния → «nothing to publish:
+HEAD is already on origin/…». Авто-мержа нет — PR #8 открыт, мерж за владельцем. Гейты:
+validate-pack 7/7+14 шаблонов, 12/12 (фикстура «missing file» переведена на never-lands.tpl —
+publish.sh.tpl теперь существует), scaffold 10/10, deny-push 20/20, registry
+
+**Dependencies:** Task 16 · **Files:** `templates/publish.sh.tpl`, `templates/run.sh.l2.tpl`,
+`scripts/scaffold.mjs`, `scripts/publish.test.mjs`, `scripts/runsh-l2.test.mjs`,
+`scripts/validate-pack.test.mjs`, `references/worker-schema.md`, `skills/looping-scaffold/SKILL.md` · **Scope:** M
 
 ---
 

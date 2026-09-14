@@ -187,11 +187,11 @@ test('skill mentioning a missing file exits 1', () => {
   const file = path.join(pack, 'skills/looping-scaffold/SKILL.md');
   writeFileSync(
     file,
-    skillMd('looping-scaffold').replace('Body.', 'Body. Copy templates/publish.sh.tpl first.')
+    skillMd('looping-scaffold').replace('Body.', 'Body. Copy templates/never-lands.tpl first.')
   );
   const { code, stderr } = runValidator(pack);
   assert.equal(code, 1);
-  assert.match(stderr, /publish\.sh\.tpl/);
+  assert.match(stderr, /never-lands\.tpl/);
 });
 
 let failed = 0;

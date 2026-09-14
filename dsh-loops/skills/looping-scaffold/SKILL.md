@@ -37,10 +37,11 @@ L2 `run.sh` (maker → verifier, up to `retries` attempts, nonce-checked
 verdict files, escalation). It also renders `hooks/hooks.json` +
 `hooks/deny-push.js` and inserts the `hooks-claude-code` row into the maker
 patch — the mechanical push ban (§2.11); the verifier inherits it, since
-its call carries both patches. It warns when maker and verifier ride the
-same provider family (§2.10). A re-run leaves a registered worktree
-untouched and never resets its branch. It installs nothing and never
-touches `post-run.sh`.
+its call carries both patches. It renders `bin/publish.sh` — the
+orchestrator-only publication path run.sh takes after a green verdict
+(§2.11). It warns when maker and verifier ride the same provider family
+(§2.10). A re-run leaves a registered worktree untouched and never resets
+its branch. It installs nothing and never touches `post-run.sh`.
 
 Done when: the script exits 0 and every rendered file is listed.
 

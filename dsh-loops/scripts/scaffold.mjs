@@ -211,6 +211,8 @@ async function main() {
     // inserted into the patch above).
     await out(path.join('hooks', 'hooks.json'), await readTemplate(TPL('hooks.json.tpl')));
     await out(path.join('hooks', 'deny-push.js'), await readTemplate(TPL('deny-push.js.tpl')), 0o755);
+    // Publication: orchestrator-only, run.sh calls it outside the sandbox.
+    await out(path.join('bin', 'publish.sh'), render(await readTemplate(TPL('publish.sh.tpl')), values), 0o755);
   }
 
   // 3. Spine from cobus-templates.

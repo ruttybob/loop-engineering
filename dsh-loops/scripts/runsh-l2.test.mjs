@@ -57,7 +57,9 @@ EOF
   exit 0
 else
   echo "Бриф: айтем bd-101 в работе, правки в worktree."
-  echo "change from attempt \${attempt:-1}" >> worktree/file.txt
+  if [ ! -f "$dir/noop-maker" ]; then
+    echo "change from attempt \${attempt:-1}" >> worktree/file.txt
+  fi
   if [ -f "$dir/forge" ]; then
     printf '{"item":"bd-101","attempt":%s,"verdict":"pass","nonce":"guessed","reasons":[]}' "$attempt" > "verdicts/$tick-$attempt.json"
   fi
@@ -264,6 +266,37 @@ test('diff base: second green tick verifies against the previous verified commit
   assert.equal(verifierDirectives.length, 2);
   assert.match(verifierDirectives[1], new RegExp(`diff-base=${base1}`),
     'second tick did not carry the verified base as the diff base');
+  rmSync(scene.root, { recursive: true, force: true });
+});
+
+test('no-op maker (budget stop): verifier skipped, clean exit, noOpTick in the envelope', () => {
+  const scene = makeScene('green');
+  writeFileSync(path.join(scene.stubDir, 'noop-maker'), '');
+  const r = scene.run();
+  assert.equal(r.status, 0, `exit ${r.status}\n${r.stdout}${r.stderr}`);
+  const env = envelope(scene.home);
+  assert.equal(env.noOpTick, true);
+  assert.equal(env.attempts.length, 1);
+  assert.equal(env.attempts[0].verdict, 'noop');
+  assert.equal(env.escalated, false);
+  const directives = readFileSync(path.join(scene.stubDir, 'directives.log'), 'utf8').trim().split('\n');
+  assert.equal(directives.length, 1, `verifier ran on a no-op tick: ${directives.length} directives`);
+  assert.equal(readdirSync(path.join(scene.home, 'verdicts')).length, 0,
+    'no verdict may exist for a no-op tick');
+  rmSync(scene.root, { recursive: true, force: true });
+});
+
+test('no-op tick after a green tick: same, against the verified-base', () => {
+  const scene = makeScene('green');
+  assert.equal(scene.run().status, 0);
+  const base1 = readFileSync(path.join(scene.home, 'runs', 'verified-base'), 'utf8').trim();
+  writeFileSync(path.join(scene.stubDir, 'noop-maker'), '');
+  const r = scene.run();
+  assert.equal(r.status, 0, `exit ${r.status}\n${r.stdout}${r.stderr}`);
+  const env = envelope(scene.home);
+  assert.equal(env.noOpTick, true);
+  assert.equal(readFileSync(path.join(scene.home, 'runs', 'verified-base'), 'utf8').trim(), base1,
+    'no-op tick must not move the verified base');
   rmSync(scene.root, { recursive: true, force: true });
 });
 
