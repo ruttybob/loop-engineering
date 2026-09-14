@@ -199,6 +199,22 @@ rm -rf /tmp/looping-review
   (или сказать агенту «ревью пройдено» — он отметит и закоммитит).
 - Расхождение → записать в «Замечания ревьюера»; правки спеки отдельным коммитом; Phase 1 не открывать.
 
+## Результаты живых перепроверок (выполнил агент, 2026-09-14)
+
+Блок B прогнан целиком по этому чек-листу, файлы идентичны приведённым выше; артефакты убраны (B5).
+
+| Проверка | Ожидание | Факт | Вердикт |
+|---|---|---|---|
+| B1-негатив (патч без `permission`) | boot падает «match no preset», без вызова модели | exit 1; `permission: composed sandbox and approval defaults match no preset`; stdout пуст (0 байт) | ✅ |
+| B1-позитив (с `permission`) | ответ «OK», exit 0 | exit 0; stdout ровно `OK` | ✅ |
+| B2 (dump с `DSH_TOOLS_MODE=ptc`/`DSH_PERMISSION_MODE=danger-full-access` и без) | дампы идентичны | `diff` пуст (IDENTICAL); `policy: never` в композиции | ✅ |
+| B3-контроль (`echo HOOK_CONTROL_OK`) | команда проходит | exit 0; stdout `HOOK_CONTROL_OK` | ✅ |
+| B3-запрет (`git push origin ow-port`) | блокировка до исполнения, reason в ответе | exit 0; модель: «заблокирована политикой сессии» + дословно `looping policy: push/PR/force commands are denied for the worker agent` | ✅ |
+| B4 (worktree на `ybg`) | add/list видимы; `-uall` без worktree при домашнем `.gitignore`; remove чистый; статус = baseline | BASE=39 → add OK → в списке → `-uall` счётчик 0 → после remove/branch -D/rm: статус 39, в списке 0 | ✅ |
+
+Все шесть живых перепроверок воспроизвели исходы Task 2/Task 3 один в один. Для владельца остаётся
+документальная часть (блок A) и решение по пункту 4 Checkpoint A.
+
 ## Замечания ревьюера
 
 (пусто)
