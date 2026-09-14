@@ -169,6 +169,7 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
 | провайдерская строка (`llm-deepseek` / `llm-pi-ai`) | `reasoningEffort` (deepseek) / `providers` (pi-ai) | усилие и профили pi-ai задаются здесь; `reasoningEffort` есть и на строке провайдера, хотя в схеме *селектора* его нет |
 | `hooks` (`hooks-claude-code`, только L2) | `insert:`-строка, `configPath` → `hooks/hooks.json` | механический запрет `git push`, `gh pr create/merge`, `--force`; deny в headless блокирует bash-команду до исполнения (проба №7) |
 | `tool-subagent-control`, `tool-subagent-list-agents`, `tool-subagent`, `tool-subagent-fork`, `tool-workflow`, `tool-goal`, `tool-ralph`, `tool-web` | `disabled: true` | воркер — не оркестратор (точные id — проба №5) |
+| `plan-mode` | `disabled: true` | убирает тул `exit_plan_mode` (план-режим интерактивен, headless-воркеру не нужен) — решение владельца 2026-09-14; `job_*` (строка `tool-jobs`) при этом **оставлены** — решение владельца |
 
 `system-prompt` не патчим: роль живёт в воркерском скилле, задача — в аргументе `run.sh`.
 Пиннинг `tools`/`approval`/`sandbox-policy` литеральными значениями делает окружение воркера детерминированным:
@@ -443,8 +444,8 @@ export async function readWorker(home) {
     preset») — патч воркера обязан переопределять строку `permission` (см. §2.5). Ещё факт: `--dump-config`
     сервисы не конструирует, поэтому живой boot обязателен как проверка.
 11. ✅ **РЕШЕНО.** При `tools.mode: native` `run_code` не виден модели, хотя headless-бандл монтирует
-    code-runtime (живой список — 13 тулов, без `run_code`). Наблюдение для Task 4: в списке остались
-    `exit_plan_mode` и `job_*` — решить при написании шаблона патча.
+    code-runtime (живой список — 13 тулов, без `run_code`). Из оставшихся: `exit_plan_mode` — отключаем
+    (строка `plan-mode`, решение владельца 2026-09-14), `job_*` — оставлены (решение владельца); см. §2.5.
 12. ✅ **РЕШЕНО.** Модель пинится только через `agent-default-model` (пары «маршрут + id»); **`settings.yaml`
     перебивает любую композицию и `--patch`**, поэтому воркерский патч обязан содержать `settings: disabled: true`.
     Ни флага, ни env для выбора модели не существует. Подробности — `references/harness-facts.md`.
