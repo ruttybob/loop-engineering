@@ -358,3 +358,20 @@ headless-прогоны: контроль (`echo HOOK_CONTROL_OK`) и запре
 
 **Следствие.** Публикация вынесена из агента по политике и hooks, а не потому, что сети нет; дизайн §2.11
 от этого не меняется. Полезно знать для скиллов: агент может тянуть зависимости/доки, но не должен.
+
+### Проба №13 — побочные эффекты `settings: disabled: true` (Task 15)
+
+**Метод.** Живой L2-тик на `ybg-l2-probe`: maker `deepseek-official/deepseek-v4-pro` (патч maker'а) +
+верификатор `zai/glm-5.3` (второй `--patch profile.verify.patch.yml` поверх первого); до тика —
+`--dump-config` обоих патчей.
+
+**Результат.**
+- Dump с двумя патчами: `agent-default-model` = пара верификатора (поздний патч побеждает поключево —
+  семантика `target[key] = value` из `vendor/include`), `tool-fs: disabled: true`, маршрут
+  `llm-pi-ai.providers.zai.reasoning: low` на месте.
+- Живой верификатор завершился exit 0: креды zai резолвятся под запечатанным settings (каталог,
+  `ctx.credentials`), скилл `ybg-l2-probe-verifier` виден через `customSkillDirs`, вердикт-файл с nonce
+  записан bash'ем при выключенном `tool-fs`. Обе сессии персистились раздельно (`sessions/…session-*`).
+- Иные settings-неймспейсы воркеру не понадобились.
+
+**Следствие.** Проба закрыта; cron-детали кредов остаются за Checkpoint E (как в пробе №9).

@@ -511,23 +511,53 @@ ignore, L3-отказ, stale-отказ; фикстуры — синтетиче
 
 ---
 
-### [ ] Task 15: верификатор — патч, скилл, вердикты, попытки
+### [x] Task 15: верификатор — патч, скилл, вердикты, попытки
 
 **Description:** `profile.verify.patch.yml` (та же sandbox и запреты, без `tool-fs`), шаблон скилла-верификатора,
 `verdicts/<ts>-<n>.json`, `runs/<ts>.verify.log`; `run.sh` L2 в цикле maker → verifier до `retries`, затем
 эскалация (run-log, Brief «нужен человек», метка в `STATE.md`, worktree сохранён).
 
 **Acceptance criteria:**
-- [ ] Verifier — отдельный вызов dsh со своим `--patch`; в envelope видны обе сессии
-- [ ] Вердикт пишется файлом; при `fail` публикации не происходит
-- [ ] Три неудачи → эскалация и остановка работы над айтемом; worktree не сброшен
-- [ ] Верификатор не имеет `tool-fs` и не может публиковать
+- [x] Verifier — отдельный вызов dsh со своим `--patch`; в envelope видны обе сессии
+- [x] Вердикт пишется файлом; при `fail` публикации не происходит
+- [x] Три неудачи → эскалация и остановка работы над айтемом; worktree не сброшен
+- [x] Верификатор не имеет `tool-fs` и не может публиковать
 
-**Verification:** зелёный сценарий на `ybg`; искусственно красный `verify.commands` → 3 попытки + эскалация; `--dump-config` для verify-патча
+**Результат:** Перед реализацией — свежий контр-обзор (doubt-driven, subagent_fork, 24 находки;
+cross-model пропущен — автономный режим). Принято в дизайн: **nonce на попытку + структурный
+`JSON.parse` вердикта** вместо grep (подделка/обрыв/спуф невозможны; файл удаляется до вызова
+верификатора); **infra-abort ≠ вердиктный fail** (упавший вызов/нечитаемый вердикт → стоп тика без
+ретраев и карантина); **локальный коммит при pass** + `runs/verified-base` как база диффа (вердикт
+судит дельту одного айтема, а не накопительный diff); карантин `QUARANTINED <item>` в STATE.md
+(item из вердикта, maker-скилл скипает); pause-check и single-flight лок (6ч протухание) в L2 run.sh;
+красные verify.commands ⇒ verdict fail железно (hard rule скилла); precheck baseBranch; WARN при
+одной семье моделей. Четыре шаблона: `run.sh.l2.tpl` (цикл, без `set -e`, конверт с attempts/models
+обоих шагов через node), `profile.verify.patch.yml.tpl` (дельта: agent-default-model верификатора +
+tool-fs disabled; pi-ai строка — тем же provider-row шаблоном со слотом маршрута верификатора),
+`verifier-skill.md.tpl` (чекер: команды → hard rule → дифф → вердикт-файл с nonce через bash при
+выключенном tool-fs), `maker-skill.l2.md.tpl` (ONE item, worktree, QUARANTINED скип, ретрай-цепочка).
+«Не может публиковать» честно: tool-fs off (dump-конфиг), в тике нет пути публикации, процедурный
+запрет в скилле; механический deny пушей — Task 16. Проба №13 закрыта (спека §9, harness-facts):
+живой zai-верификатор под sealed settings, две раздельные сессии. Пилот пробы: maker
+deepseek-official/deepseek-v4-pro + verifier zai/glm-5.3 (разные семьи, дефолты §2.5).
 
-**Dependencies:** Task 14 · **Files:** `scripts/scaffold.mjs`, `templates/run.sh.tpl`,
-`templates/verifier-skill.md.tpl`, `templates/profile.verify.patch.yml.tpl`,
-`skills/looping-scaffold/SKILL.md` · **Scope:** M
+**Verification:** RED→GREEN `scripts/runsh-l2.test.mjs` 9/9 (fake-`tsx` заглушка в tmp DSH_REPO, гоняет
+НАСТОЯЩИЙ отрендеренный run.sh: green / red×3→эскалация+карантин+«НУЖЕН ЧЕЛОВЕК»+worktree цел /
+flaky / infra-abort без ретраев и карантина / forged-verdict удаляется / wrong-nonce→infra / pause /
+diff-base переносится между тиками / single-flight); `scaffold.test.mjs` 9/9 (L2-рендер: verify-патч с
+моделью верификатора и tool-fs off, скилл верификатора, `retries=3`, nonce, verdicts/, same-family
+WARN). Гейты: validate-pack 7/7+10 шаблонов, 12/12, registry. Живьём на `ybg-l2-probe`: dump-config
+обоих патчей (пара верификатора, tool-fs disabled, маршрут zai) + полный тик exit 0 за 470с:
+maker выбрал `dsh-t28.5`, верификатор дал pass с nonce-вердиктом и evidence, локальный коммит
+`cf905ea` в worktree, русский Brief + verify.log, конверт с обеими моделями, две сессии в
+sessions/. Искусственно красный сценарий (3 попытки → эскалация) доказан заглушкой на том же
+отрендеренном run.sh; живой красный прогон не гнался (≈3 пары сессий ради уже покрытого пути)
+
+**Dependencies:** Task 14 · **Files:** `scripts/scaffold.mjs`, `scripts/runsh-l2.test.mjs`,
+`scripts/scaffold.test.mjs`, `scripts/validate-pack.mjs` (allowlist), `templates/run.sh.l2.tpl`,
+`templates/profile.verify.patch.yml.tpl`, `templates/verifier-skill.md.tpl`,
+`templates/maker-skill.l2.md.tpl`, `skills/looping-scaffold/SKILL.md`, `references/worker-schema.md`,
+`references/harness-facts.md`, `SPEC.md` (проба №13) · **Scope:** M
 
 ---
 

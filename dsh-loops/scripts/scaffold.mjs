@@ -91,6 +91,10 @@ async function main() {
     if (typeof w.isolation.baseBranch !== 'string' || !w.isolation.baseBranch.trim()) {
       fail('L2 requires isolation.baseBranch — the base branch is protected from pushes (§2.9)');
     }
+    const verifierProvider = w.models?.verifier?.provider ?? 'zai';
+    if (w.models.maker?.provider === verifierProvider) {
+      console.error(`WARN: maker and verifier ride the same provider family "${verifierProvider}" — different families catch different blind spots (§2.10); the owner may accept this`);
+    }
   }
   if (w.status === 'accepted') {
     fail('status accepted — a production worker changes through its spec and a re-test, not a re-scaffold');
@@ -104,6 +108,11 @@ async function main() {
     const repo = w.source.config.repo;
     if (typeof repo !== 'string' || !(await exists(repo))) {
       fail(`source.config.repo "${repo}" does not exist — the worktree needs the target repo`);
+    }
+    try {
+      await git(['-C', repo, 'rev-parse', '--verify', w.isolation.baseBranch]);
+    } catch {
+      fail(`isolation.baseBranch "${w.isolation.baseBranch}" not found in ${repo} — fix worker.yaml before scaffolding`);
     }
     const wt = path.join(home, 'worktree');
     const wtKey = path.join(await realpath(home), 'worktree'); // git registers real paths
@@ -139,6 +148,20 @@ async function main() {
       `Follow the ${w.id} skill (its SKILL.md is in this session's skill roots): ` +
       'produce the Brief and print it to stdout; update STATE.md and ' +
       'loop-run-log.md as the skill instructs.',
+    verifier_provider: w.models?.verifier?.provider ?? 'zai',
+    verifier_model: w.models?.verifier?.model ?? 'glm-5.3',
+    retries: w.retries ?? 3,
+    isolation_base_branch: w.isolation?.baseBranch ?? 'main',
+    maker_directive_l2:
+      `Follow the ${w.id} skill (its SKILL.md is in this session's skill roots): ` +
+      `pick ONE open item, implement it inside worktree/ on branch looping/${w.id}, ` +
+      'print the Russian Brief to stdout, update STATE.md and loop-run-log.md. ' +
+      'Skip items marked QUARANTINED.',
+    verifier_directive:
+      `Follow the ${w.id}-verifier skill (its SKILL.md is in this session's skill roots): ` +
+      'run verify.commands in worktree, review the diff against the named diff base, ' +
+      'write the verdict file named in this directive with its nonce, print a short summary. ' +
+      'Never edit code.',
   };
 
   const out = async (rel, content, mode) => {
@@ -156,12 +179,31 @@ async function main() {
   }
   await out('profile.patch.yml', patch);
 
-  // 2. run.sh (executable), maker skill.
-  await out('run.sh', render(await readTemplate(TPL('run.sh.tpl')), values), 0o755);
+  // 1b. L2: the verifier's delta patch (applied after the maker patch, so
+  //     only the verifier's rows differ — §2.4, §2.10).
+  if (isL2) {
+    let verifyPatch = render(await readTemplate(TPL('profile.verify.patch.yml.tpl')), values);
+    if (PI_AI_ROUTES.has(values.verifier_provider)) {
+      // Same provider-row template as the maker's, fed the verifier route —
+      // the placeholder name is just a slot; templates carry no logic.
+      verifyPatch += '\n' + render(await readTemplate(TPL('provider-row.llm-pi-ai.yml.tpl')),
+        { ...values, maker_provider: values.verifier_provider });
+    }
+    await out('profile.verify.patch.yml', verifyPatch);
+  }
+
+  // 2. run.sh (executable), maker skill (+ the verifier skill for L2).
+  await out('run.sh', render(await readTemplate(TPL(isL2 ? 'run.sh.l2.tpl' : 'run.sh.tpl')), values), 0o755);
   await out(
     path.join('skills', w.id, 'SKILL.md'),
-    render(await readTemplate(TPL('maker-skill.md.tpl')), values)
+    render(await readTemplate(TPL(isL2 ? 'maker-skill.l2.md.tpl' : 'maker-skill.md.tpl')), values)
   );
+  if (isL2) {
+    await out(
+      path.join('skills', `${w.id}-verifier`, 'SKILL.md'),
+      render(await readTemplate(TPL('verifier-skill.md.tpl')), values)
+    );
+  }
 
   // 3. Spine from cobus-templates.
   const state = (await readTemplate(COBUS('STATE.md.template')))
@@ -177,7 +219,7 @@ async function main() {
     + `\n## Limits — ${w.id}\n\n`
     + `| Loop | Max runs/day | Max tokens/day | Max sub-agent spawns/run |\n`
     + `|------|--------------|----------------|--------------------------|\n`
-    + `| ${w.id} tick | ${w.budget.ticksPerDay} | ${w.budget.dailyCap} | 0 (L1) |\n\n`
+    + `| ${w.id} tick | ${w.budget.ticksPerDay} | ${w.budget.dailyCap} | 0 |\n\n`
     + `## On budget exceed\n\n1. Set \`paused: true\` in worker.yaml (run.sh short-circuits)\n`
     + `2. Append the event to loop-run-log.md\n\n`
     + `## Kill switch\n\n- \`paused: true\` in worker.yaml; resume only after the human clears it\n`;
@@ -185,14 +227,19 @@ async function main() {
 
   await out('loop-constraints.md',
     `# Constraints — ${w.id}\n\n`
-    + `- Autonomy: L1 report-only — reads the source, writes only this home.\n`
+    + (isL2
+      ? `- Autonomy: L2 repo-writer — edits live inside worktree/ (branch looping/${w.id}); the main tree is read-only for the worker.\n`
+        + `- Objective bar: verify.commands in worker.yaml, judged by the independent verifier (§2.10); publishing is run.sh-only.\n`
+      : `- Autonomy: L1 report-only — reads the source, writes only this home.\n`)
     + `- Sink: ${w.sink.paths.join(', ')} (plus the spine files).\n`
     + `- Budget: ${w.budget.ticksPerDay} ticks/day, ${w.budget.dailyCap} tokens/day.\n`
     + `- Trigger (${w.trigger.type}): installed and removed by the human only.\n`
-    + `- Source: ${w.source.type} at ${w.source.config.repo} — read-only.\n`);
+    + `- Source: ${w.source.type} at ${w.source.config.repo} — ${isL2 ? 'edited only through the worktree' : 'read-only'}.\n`);
 
   // 4. Directories; post-run.sh stub only when absent (never overwritten).
-  for (const d of ['briefs', 'runs', 'sessions', 'storages']) {
+  const dirs = ['briefs', 'runs', 'sessions', 'storages'];
+  if (isL2) dirs.push('verdicts');
+  for (const d of dirs) {
     await mkdir(path.join(home, d), { recursive: true });
   }
   const postRun = path.join(home, 'post-run.sh');

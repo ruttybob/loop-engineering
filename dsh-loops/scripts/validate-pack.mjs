@@ -55,6 +55,9 @@ const PLACEHOLDERS = new Set([
   'source_type', 'source_repo',
   'trigger_type', 'trigger_spec',
   'maker_provider', 'maker_model',
+  'verifier_provider', 'verifier_model',
+  'retries', 'isolation_base_branch',
+  'maker_directive_l2', 'verifier_directive',
   'budget_ticks_per_day', 'budget_daily_cap',
   'created_at', 'dsh_repo', 'path', 'directive',
 ]);

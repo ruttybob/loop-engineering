@@ -199,6 +199,46 @@ test('stale worktree dir (exists, not registered) → refusal with recovery hint
   rmSync(repo, { recursive: true, force: true });
 });
 
+test('L2 render: verify patch (verifier model, tool-fs off), verifier skill, L2 run.sh, verdicts dir', () => {
+  const repo = makeRepo();
+  const home = makeHome(repo, 'scaffold-l2-render', {
+    dshRepo: '/nonexistent',
+    ...L2_EXTRA,
+    models: {
+      maker: { provider: 'deepseek-official', model: 'deepseek-v4-pro' },
+      verifier: { provider: 'zai', model: 'glm-5.3' },
+    },
+  });
+  const { code, stdout } = runScaffold(home);
+  assert.equal(code, 0, `exit ${code}\nstdout: ${stdout}`);
+  const verifyPatch = readFileSync(path.join(home, 'profile.verify.patch.yml'), 'utf8');
+  assert.match(verifyPatch, /model: glm-5\.3/, 'verifier model missing from the verify patch');
+  assert.match(verifyPatch, /- id: tool-fs[\s\S]*?disabled: true/, 'tool-fs disable row missing');
+  assert.ok(!verifyPatch.includes('{{'), 'unrendered placeholder in the verify patch');
+  assert.match(verifyPatch, /- id: llm-pi-ai[\s\S]*?zai:/, 'pi-ai route row missing for the zai verifier');
+  const vskill = readFileSync(path.join(home, 'skills', 'scaffold-l2-render-verifier', 'SKILL.md'), 'utf8');
+  assert.match(vskill, /name: scaffold-l2-render-verifier/);
+  assert.match(vskill, /verify\.commands/, 'verifier skill does not run verify.commands');
+  const runsh = readFileSync(path.join(home, 'run.sh'), 'utf8');
+  assert.match(runsh, /profile\.verify\.patch\.yml/, 'L2 run.sh never calls the verifier');
+  assert.match(runsh, /retries=3/, 'L2 run.sh lacks the rendered retry count');
+  assert.match(runsh, /nonce=/, 'L2 run.sh has no per-attempt nonce');
+  assert.ok(existsSync(path.join(home, 'verdicts')), 'verdicts/ dir not created');
+  const mskill = readFileSync(path.join(home, 'skills', 'scaffold-l2-render', 'SKILL.md'), 'utf8');
+  assert.match(mskill, /QUARANTINED/, 'L2 maker skill ignores quarantined items');
+  assert.match(mskill, /worktree/, 'L2 maker skill does not mention the worktree');
+  rmSync(repo, { recursive: true, force: true });
+});
+
+test('same-family maker/verifier models → warning on stderr, exit 0', () => {
+  const repo = makeRepo();
+  const home = makeHome(repo, 'scaffold-l2-samefamily', { dshRepo: '/nonexistent', ...L2_EXTRA });
+  const { code, stderr } = runScaffold(home);
+  assert.equal(code, 0, `exit ${code}\nstderr: ${stderr}`);
+  assert.match(stderr, /same provider family/i);
+  rmSync(repo, { recursive: true, force: true });
+});
+
 let failed = 0;
 for (const { name, fn } of cases) {
   try {

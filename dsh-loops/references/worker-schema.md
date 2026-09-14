@@ -16,10 +16,13 @@
   `templates/maker-skill.md.tpl` (скилл maker'а в доме) и
   `templates/provider-row.llm-pi-ai.yml.tpl` (строка pi-ai-маршрута, добавляется в патч,
   когда maker едет по pi-ai маршруту).
-- L2-шаблоны добавляются позже: `profile.verify.patch.yml.tpl` + провайдерская строка верификатора
-  (Task 15), `hooks.json.tpl` (Task 16), `publish.sh.tpl` (Task 17), `verifier-skill.md.tpl` (Task 15).
-  Task 14 открыл L2-путь скаффолда: рендерится тот же набор, что для L1 (конверт `run.sh` несёт
-  `{{autonomy}}`), плюс создаётся worktree (раздел «Worktree» ниже).
+- L2-шаблоны (Task 15): `profile.verify.patch.yml.tpl` (дельта-патч верификатора), `run.sh.l2.tpl`
+  (цикл maker → verifier × попыток), `maker-skill.l2.md.tpl` (пишущий скилл maker'а), 
+  `verifier-skill.md.tpl` (скилл чекера → `skills/<id>-verifier/`). Провайдерская строка pi-ai для
+  верификатора — тот же `provider-row.llm-pi-ai.yml.tpl`, скаффолд подставляет маршрут верификатора
+  в слот (условность живёт в скаффолде, не в шаблоне). Остальное — Task 16 (`hooks.json.tpl`) и
+  Task 17 (`publish.sh.tpl`). Task 14 открыл L2-путь: worktree (раздел ниже), конверт `run.sh`
+  несёт `{{autonomy}}`.
 - `!!js`-идиомы (`process.cwd() + '…'`) вычисляются overlay-парсером и делают патч машинонезависимым;
   работают только при прямой инвокации CLI (§2.4). Живая проверка композиции — тик Task 9.
 
@@ -92,6 +95,33 @@ Spine — константа контракта дома, а не конфиг �
 - Регистрация сверяется по real path (`realpath(<home>)`): git регистрирует физические пути,
   а tmp-каталоги macOS лежат за симлинком `/var` → `/private/var`.
 
+## Верификатор (L2; Task 15)
+
+- **`profile.verify.patch.yml` — дельта, не копия**: подаётся вторым `--patch` после патча maker'а
+  (`--patch profile.patch.yml --patch profile.verify.patch.yml`), поздние строки побеждают поключево.
+  Ряды: `agent-default-model` (пара `models.verifier`, дефолт `zai`/`glm-5.3`), `tool-fs:
+  disabled: true` (структурные файловые тулы выключены — чекер читает bash'ем и пишет вердикт bash'ем
+  внутрь корня песочницы), `llm-pi-ai` (регистрация маршрута верификатора при pi-ai). Остальное
+  (песочница, sealed settings, permission, корни) наследуется от патча maker'а.
+- **Вердикт — файл, не stdout**: `verdicts/<ts>-<n>.json`, пишет сам верификатор через bash.
+  `run.sh` удаляет файл до вызова, выдаёт верификатору одноразовый **nonce** и принимает вердикт
+  только структурным `JSON.parse` с проверкой nonce (подделка/обрыв/grep-спуф «pass» невозможны).
+  Валиден только при exit 0 верификатора.
+- **Попытки**: пара maker+verifier = одна попытка; `retries` (дефолт 3) = потолок попыток за тик.
+  **Infra-abort ≠ неудача**: упавший вызов верификатора или нечитаемый вердикт останавливает тик
+  (exit 1, `infraAbort` в конверте) без ретраев и без карантина — транзиентный сбой не вина айтема.
+- **Эскалация** (все попытки красны): JSON-строка `needs-human` в `loop-run-log.md`, строка
+  `QUARANTINED <item>` в `STATE.md` (item — из последнего вердикта; maker-скилл скипает
+  карантинные айтемы), «НУЖЕН ЧЕЛОВЕК» в шапке последнего Brief, **worktree не трогается**.
+- **Коммит при pass**: работа фиксируется локальным коммитом в worktree (пуш — только Task 17,
+  вне агента), sha пишется в `runs/verified-base` — база диффа для следующей верификации
+  (каждый вердикт судит дельту ровно одного айтема). Публикации при `publish: false` нет; при
+  `publish: true` до Task 17 — честная запись в run.log, ничего не пушится.
+- **Одновременность**: `runs/.lock` (mkdir-атомик, протухание 6ч) — второй тик выходит 0 молча.
+- **Пуш-запрет**: механический deny (hooks) — Task 16; в Task 15 «не может публиковать» =
+  у верификатора нет `tool-fs`, в тике нет пути публикации, скилл запрещает пуш процедурно.
+- Скаффолд WARN'ит, когда maker и verifier на одной семье провайдера (§2.10 — слепые пятна).
+
 ## Строки `profile.patch.yml` (L1-рендер)
 
 Замена config строки **целиком** — каждая переопределяемая строка переписывает свои
@@ -150,10 +180,11 @@ behavior-bearing ключи. Полные наборы ключей — из Con
 
 | Плейсхолдер | Источник значения | Дефолт |
 |---|---|---|
-| `{{id}}`, `{{mode}}`, `{{autonomy}}`, `{{source_type}}`, `{{source_repo}}`, `{{trigger_type}}`, `{{trigger_spec}}`, `{{maker_provider}}`, `{{maker_model}}`, `{{budget_ticks_per_day}}`, `{{budget_daily_cap}}`, `{{created_at}}` | поля `worker.yaml` | см. таблицы выше |
+| `{{id}}`, `{{mode}}`, `{{autonomy}}`, `{{source_type}}`, `{{source_repo}}`, `{{trigger_type}}`, `{{trigger_spec}}`, `{{maker_provider}}`, `{{maker_model}}`, `{{verifier_provider}}`, `{{verifier_model}}`, `{{retries}}`, `{{isolation_base_branch}}`, `{{budget_ticks_per_day}}`, `{{budget_daily_cap}}`, `{{created_at}}` | поля `worker.yaml` (verifier/retries/isolation — с дефолтами `zai`/`glm-5.3`/`3`/`main`) | см. таблицы выше |
 | `{{dsh_repo}}` | `worker.yaml.dshRepo` ∥ env `DSH_REPO` ∥ дефолт шима | `~/pets/harnesses-ai/ya-ow/deepseek-harness` |
 | `{{path}}` | машиносвязка (install) | `$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` (раскрывается в рантайме bash) |
-| `{{directive}}` | директива тика: назвать скилл maker'а, потребовать обновить `STATE.md` и `loop-run-log.md` (§2.4) | — |
+| `{{directive}}` | директива L1-тика: назвать скилл maker'а, потребовать обновить `STATE.md` и `loop-run-log.md` (§2.4) | — |
+| `{{maker_directive_l2}}`, `{{verifier_directive}}` | директивы L2-тика (L2-шаблоны): picker/verifier роли, worktree, вердикт-файл; `ts`/`attempt`/`nonce`/`diff-base` дописывает run.sh в рантайме | — |
 
 ## Файлы дома, не входящие в Task 4
 

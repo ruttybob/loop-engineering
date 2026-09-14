@@ -31,8 +31,13 @@ rides a pi-ai route — settings are sealed, so the composition owns the
 route set), `run.sh`, the maker skill, the spine, creates the profile stub
 and prints the trigger lines. For L2 it also creates the worktree inside
 the home (branch `looping/<id>` at `isolation.baseBranch`) before any
-render; a re-run leaves a registered worktree untouched and never resets
-its branch. It installs nothing and never touches `post-run.sh`.
+render; renders `profile.verify.patch.yml` (the verifier's delta patch),
+the verifier skill (`skills/<id>-verifier/`), the L2 maker skill and the
+L2 `run.sh` (maker → verifier, up to `retries` attempts, nonce-checked
+verdict files, escalation). It warns when maker and verifier ride the same
+provider family (§2.10). A re-run leaves a registered worktree untouched
+and never resets its branch. It installs nothing and never touches
+`post-run.sh`.
 
 Done when: the script exits 0 and every rendered file is listed.
 
@@ -50,6 +55,18 @@ Check the dump shows our literal values: tools `native`, approval `never`,
 sandbox `workspace-write` with the home as root, skills root = home/skills,
 sessions/storages roots inside the home, `agent-default-model` = the pair
 from `worker.yaml`, and — for a pi-ai maker — the provider route present.
+
+For an L2 home, dump the verifier half too — both patches, in order:
+
+```
+... --profile <id> --patch <home>/profile.patch.yml \
+  --patch <home>/profile.verify.patch.yml --dump-config
+```
+
+Check the delta took: `agent-default-model` = the verifier pair (a
+different family than the maker's), the pi-ai route present for a pi-ai
+verifier, and the `tool-fs` row disabled. A silently skipped row leaves the
+verifier with full file tooling — that is a stop, not a note.
 
 Done when: exit 0 and every literal above is found in the dump.
 
