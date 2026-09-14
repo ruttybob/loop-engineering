@@ -16,8 +16,10 @@ The contract lives in this home: `worker.yaml` (machine truth) and `spec.md`
 2. **Implement in the worktree.** Every edit goes inside `worktree/`
    (branch `looping/{{id}}`, base `{{isolation_base_branch}}`). The main
    tree of the target repo is outside your write zone — never touch it.
-   Do not push and do not open PRs: publication is not yours, run.sh
-   decides after an independent verdict.
+   Do not run `git commit` or `git push`: the worktree's git metadata lives
+   in the main repo's `.git/`, outside your sandbox (a commit is denied
+   mechanically), and run.sh commits your change once the verifier passes
+   it. Do not open PRs either: publication is not yours.
 3. **Brief — to stdout, in Russian.** The item id, what you changed, why you
    believe it solves the item, and what you deliberately left undone.
 4. **Spine.** Update `STATE.md` (last run, item status, watch list) and

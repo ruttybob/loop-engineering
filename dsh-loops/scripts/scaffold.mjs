@@ -172,10 +172,14 @@ async function main() {
     console.log(`rendered ${rel}`);
   };
 
-  // 1. Composition patch: base rows + pi-ai provider row for a pi-ai maker.
+  // 1. Composition patch: base rows + pi-ai provider row for a pi-ai maker;
+  //    L2 also inserts the hooks-claude-code row (the mechanical push ban).
   let patch = render(await readTemplate(TPL('profile.patch.yml.tpl')), values);
   if (PI_AI_ROUTES.has(w.models.maker.provider)) {
     patch += '\n' + render(await readTemplate(TPL('provider-row.llm-pi-ai.yml.tpl')), values);
+  }
+  if (isL2) {
+    patch += '\n' + await readTemplate(TPL('hooks-row.yml.tpl'));
   }
   await out('profile.patch.yml', patch);
 
@@ -203,6 +207,10 @@ async function main() {
       path.join('skills', `${w.id}-verifier`, 'SKILL.md'),
       render(await readTemplate(TPL('verifier-skill.md.tpl')), values)
     );
+    // Hooks: the deny rules + script (probe №7 shapes; the row is already
+    // inserted into the patch above).
+    await out(path.join('hooks', 'hooks.json'), await readTemplate(TPL('hooks.json.tpl')));
+    await out(path.join('hooks', 'deny-push.js'), await readTemplate(TPL('deny-push.js.tpl')), 0o755);
   }
 
   // 3. Spine from cobus-templates.

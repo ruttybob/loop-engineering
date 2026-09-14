@@ -34,10 +34,13 @@ the home (branch `looping/<id>` at `isolation.baseBranch`) before any
 render; renders `profile.verify.patch.yml` (the verifier's delta patch),
 the verifier skill (`skills/<id>-verifier/`), the L2 maker skill and the
 L2 `run.sh` (maker → verifier, up to `retries` attempts, nonce-checked
-verdict files, escalation). It warns when maker and verifier ride the same
-provider family (§2.10). A re-run leaves a registered worktree untouched
-and never resets its branch. It installs nothing and never touches
-`post-run.sh`.
+verdict files, escalation). It also renders `hooks/hooks.json` +
+`hooks/deny-push.js` and inserts the `hooks-claude-code` row into the maker
+patch — the mechanical push ban (§2.11); the verifier inherits it, since
+its call carries both patches. It warns when maker and verifier ride the
+same provider family (§2.10). A re-run leaves a registered worktree
+untouched and never resets its branch. It installs nothing and never
+touches `post-run.sh`.
 
 Done when: the script exits 0 and every rendered file is listed.
 

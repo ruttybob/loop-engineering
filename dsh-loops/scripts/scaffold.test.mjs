@@ -227,6 +227,25 @@ test('L2 render: verify patch (verifier model, tool-fs off), verifier skill, L2 
   const mskill = readFileSync(path.join(home, 'skills', 'scaffold-l2-render', 'SKILL.md'), 'utf8');
   assert.match(mskill, /QUARANTINED/, 'L2 maker skill ignores quarantined items');
   assert.match(mskill, /worktree/, 'L2 maker skill does not mention the worktree');
+  const hooksJson = readFileSync(path.join(home, 'hooks', 'hooks.json'), 'utf8');
+  JSON.parse(hooksJson);
+  assert.match(hooksJson, /PreToolUse/);
+  assert.match(hooksJson, /deny-push/, 'hooks.json does not run the deny script');
+  assert.ok(existsSync(path.join(home, 'hooks', 'deny-push.js')), 'deny-push.js not rendered');
+  assert.match(verifyPatch + readFileSync(path.join(home, 'profile.patch.yml'), 'utf8'),
+    /insert:[\s\S]*?hooks-claude-code[\s\S]*?configPath: hooks\/hooks\.json/,
+    'the hooks row is not inserted into the L2 maker patch');
+  rmSync(repo, { recursive: true, force: true });
+});
+
+test('L1 render carries no hooks row', () => {
+  const repo = makeRepo();
+  const home = makeHome(repo, 'scaffold-l1-nohooks', { dshRepo: '/nonexistent' });
+  const { code, stdout } = runScaffold(home);
+  assert.equal(code, 0, `exit ${code}\nstdout: ${stdout}`);
+  const patch = readFileSync(path.join(home, 'profile.patch.yml'), 'utf8');
+  assert.doesNotMatch(patch, /hooks-claude-code/, 'L1 patch must not carry the hooks row');
+  assert.ok(!existsSync(path.join(home, 'hooks')), 'L1 scaffold rendered hooks/');
   rmSync(repo, { recursive: true, force: true });
 });
 

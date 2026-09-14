@@ -561,22 +561,48 @@ sessions/. Искусственно красный сценарий (3 попы�
 
 ---
 
-### [ ] Task 16: hooks `pre-execute` — механический запрет команд
+### [x] Task 16: hooks `pre-execute` — механический запрет команд
 
 **Description:** `hooks/hooks.json` (CC-формат, JSON — проба №7) с группой PreToolUse на тулу `bash` +
 deny-скрипт (фильтрует содержимое команды по stdin-пейлоаду: `git push`, `gh pr create`, `gh pr merge`,
 `--force`, пуш в `baseBranch`) + `insert:`-строка плагина `hooks-claude-code` в `profile.patch.yml`.
 
 **Acceptance criteria:**
-- [ ] В живой сессии maker'а попытка запрещённой команды отклоняется и попадает в `run.log`
-- [ ] Разрешённые команды (`git status`, `git diff`, `git commit` в worktree) не блокируются
-- [ ] Если hooks в headless не работают — зафиксировано, спека §2.11 помечена как деградировавшая, тест-бар усилен проверкой отсутствия пушей
-- [ ] `hooks.json` парсится (JSON.parse) — иначе тихая деградация до «нет хуков» (проверка в validate-pack)
+- [x] В живой сессии maker'а попытка запрещённой команды отклоняется и попадает в `run.log`
+- [x] Разрешённые команды (`git status`, `git diff`, `git commit` в worktree) не блокируются
+- [x] Если hooks в headless не работают — зафиксировано, спека §2.11 помечена как деградировавшая, тест-бар усилен проверкой отсутствия пушей
+- [x] `hooks.json` парсится (JSON.parse) — иначе тихая деградация до «нет хуков» (проверка в validate-pack)
 
-**Verification:** проба в живом тике; evidence в `run.log` и `harness-facts.md`
+**Результат:** Три шаблона: `hooks.json.tpl` (строгий JSON, PreToolUse matcher `bash`, команда
+`node hooks/deny-push.js` — cwd сессии = дом), `deny-push.js.tpl` (node: stdin-пейлоад
+`tool_input.command`, **сегментный разбор** по `;`/`&&`/`||`/`|`/перевод строки — запрещается
+сегмент, НАЧИНАЮЩИЙСЯ с `git push` (включая `-C`, `--force`, пуш в baseBranch — любой пуш) или
+`gh … pr … create|merge`; строка в аргументе чужой команды (`grep "git push"`) ложных срабатываний
+не даёт; deny-форма probe №7 — `hookSpecificOutput.permissionDecision`), `hooks-row.yml.tpl`
+(insert-строка `hooks-claude-code` с `configPath: hooks/hooks.json`; дописывается в патч maker'а
+только для L2 — верификатор наследует, его вызов несёт оба патча). `validate-pack` парсит рендер
+hooks.json.tpl (проверка с Task 5; теперь шаблон существует). **Находка живьём (сильнее тикета):**
+`git commit` в worktree агенту недоступен вовсе — метаданные worktree в `.git/worktrees/…` основного
+репо вне `workspaceRoot`, песочница отклоняет `index.lock`; хуки commit не блокируют (критерий 2
+выполнен по букве — не блокируют), блокирует песочница, и это укрепляет контракт: коммит/пуш —
+только оркестратор. maker-skill.l2 дополнен («не коммить — run.sh закоммитит после вердикта»).
+Hooks в headless работают (проба №7 + живой прогон) — дградации нет, §2.11 в силе; тест-бар
+продолжает проверять отсутствие пушей независимо от хуков.
 
-**Dependencies:** Task 15 · **Files:** `templates/hooks.json.tpl`, `scripts/scaffold.mjs`,
-`references/harness-facts.md` · **Scope:** M
+**Verification:** RED→GREEN `scripts/deny-push.test.mjs` 20/20 (10 deny: push/-C push/--force/
+--force-with-lease/gh pr create/gh pr merge/-R вариант/цепочка с &&/после `;`; 10 allow: status/
+diff/log/add/commit/node/cat/`grep "git push"`/ls); `scaffold.test.mjs` 10/10 (L2 рендер: hooks.json
+парсится + матчит bash + зовёт deny-скрипт; insert-строка с configPath в патче; L1 — ни строки, ни
+каталога). Гейты: validate-pack 7/7+13 шаблонов, 12/12, registry, runsh-l2 9/9 (регресс нет). Живьём
+на `ybg-l2-probe`: dump-конфиг со строкой `hooks-claude-code`; headless-сессия с 4 командами,
+вывод в run.log — `git status`/`git log` прошли, `git push --dry-run` **заблокирован хуком до
+исполнения** (модель процитировала наш reason, пометила BLOCKED), `git commit --allow-empty`
+отклонён песочницей по git-метаданным (находка выше)
+
+**Dependencies:** Task 15 · **Files:** `templates/hooks.json.tpl`, `templates/deny-push.js.tpl`,
+`templates/hooks-row.yml.tpl`, `templates/maker-skill.l2.md.tpl`, `scripts/scaffold.mjs`,
+`scripts/deny-push.test.mjs`, `scripts/scaffold.test.mjs`, `references/harness-facts.md`,
+`references/worker-schema.md`, `skills/looping-scaffold/SKILL.md` · **Scope:** M
 
 ---
 
