@@ -137,7 +137,7 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 
 ---
 
-### [ ] Task 5: `scripts/validate-pack.mjs`
+### [x] Task 5: `scripts/validate-pack.mjs`
 
 **Description:** Самопроверка пака: валидный frontmatter каждого `SKILL.md` (`name` совпадает с каталогом,
 `description`, отсутствие `disable-model-invocation` — цепочка model-invoked, §2.7), хвост `Next stage`
@@ -145,21 +145,36 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 `automation create`, рендер шаблонов без плейсхолдеров, наличие всех семи скиллов пака.
 
 **Acceptance criteria:**
-- [ ] Exit 0 на корректном паке (в том числе когда скиллов ещё не все — проверка не падает ложно)
-- [ ] Exit 1 с указанием файла и причины при нарушении
-- [ ] Скилл без хвоста `Next stage`, с лишним флагом `disable-model-invocation` или с преемником вне карты §2.7 → exit 1
-- [ ] Проверка «нет hermes / automation create» ловит вписанную строку (проверено негативным тестом)
+- [x] Exit 0 на корректном паке (в том числе когда скиллов ещё не все — проверка не падает ложно)
+- [x] Exit 1 с указанием файла и причины при нарушении
+- [x] Скилл без хвоста `Next stage`, с лишним флагом `disable-model-invocation` или с преемником вне карты §2.7 → exit 1
+- [x] Проверка «нет hermes / automation create» ловит вписанную строку (проверено негативным тестом)
 
-**Verification:** `node dsh-loops/scripts/validate-pack.mjs` → 0; временно испортить frontmatter → 1; временно вписать `hermes` → 1
+**Результат:** `scripts/validate-pack.mjs` (ESM, без внешних зависимостей) + `scripts/validate-pack.test.mjs`
+(12 кейсов: 2 позитивных — синтетический пак с семью валидными скиллами и реальный пак; 10 негативных —
+битый frontmatter, name≠каталог, нет description, флаг `disable-model-invocation`, нет хвоста `Next stage`,
+преемник вне карты §2.7, `hermes`, `automation create`, неизвестный плейсхолдер шаблона, упоминание
+несуществующего файла). Все ошибки собираются списком: `ERROR: <файл>: <причина>` + exit 1. Решения:
+(1) отсутствующие скиллы — WARN на stderr, не ошибка (пак пишется инкрементально, ложно не падает);
+(2) `looping-ops` освобождён от хвоста (стоячая поверхность, не звено), у `looping-accept` хвост обязан
+назвать `looping-ops`, а любое иное `looping-*` имя в хвосте вне карты преемников → exit 1;
+(3) плейсхолдеры шаблонов сверяются с allowlist'ом карты из `references/worker-schema.md` (15 имён) +
+наивный рендер не оставляет `{{`; JSON-проверка `hooks.json.tpl` — за существованием файла (зажжётся
+в Task 16); (4) запрет `hermes`/`automation create` — по авторским поверхностям (скиллы + шаблоны),
+не по `scripts/`, иначе валидатор триггерится на собственный литерал.
 
-**Dependencies:** Task 4 · **Files:** `scripts/validate-pack.mjs` · **Scope:** S
+**Verification:** `node dsh-loops/scripts/validate-pack.test.mjs` → 12/12 (RED до имплементации:
+валидатор отсутствовал — все 12 красные); `node dsh-loops/scripts/validate-pack.mjs` → exit 0
+(skills 0/7 WARN, templates 4 OK); `npm run validate:registry` зелёный; `loop-audit` 100/100
+
+**Dependencies:** Task 4 · **Files:** `scripts/validate-pack.mjs`, `scripts/validate-pack.test.mjs` · **Scope:** S
 
 ---
 
 ## Checkpoint B: Субстрат
-- [ ] `node dsh-loops/scripts/validate-pack.mjs` → exit 0
-- [ ] Негативные проверки краснеют
-- [ ] Схема и шаблоны зафиксированы; спека §2.2 им соответствует
+- [x] `node dsh-loops/scripts/validate-pack.mjs` → exit 0 (Task 5)
+- [x] Негативные проверки краснеют (Task 5: 10 негативных кейсов в `validate-pack.test.mjs`)
+- [x] Схема и шаблоны зафиксированы; спека §2.2 им соответствует (Task 4, `5f731d6`)
 
 ---
 
