@@ -357,30 +357,45 @@ exit 1 (первая эмуляция с mtime «сейчас» вне окна 
 
 ---
 
-### [ ] Task 11: скилл `looping-accept` + `references/accept-checklist.md`
+### [x] Task 11: скилл `looping-accept` + `references/accept-checklist.md`
 
 **Description:** Чек-лист приёмки: 9 секций cobus + добавки (AYCE/bounding, invocation limit, «что обнуляет
 контекст», fuzzy-расписание → cron/launchd; для L2 — объективный сигнал, политика попыток, `publish: false`,
 hooks-правила). Требует зелёный тест, ведёт человека по секциям, пишет `status: accepted`, триггер НЕ ставит.
 
 **Acceptance criteria:**
-- [ ] Каждая секция чек-листа проверяема (нет «убедитесь, что всё хорошо»)
-- [ ] Скилл отказывается принимать воркер с красным тестом
-- [ ] `worker.yaml` получает `status: accepted`, триггер не установлен
-- [ ] Для L2 в чек-листе есть пункт про `verify.commands` и про `publish: false`
+- [x] Каждая секция чек-листа проверяема (нет «убедитесь, что всё хорошо»)
+- [x] Скилл отказывается принимать воркер с красным тестом
+- [x] `worker.yaml` получает `status: accepted`, триггер не установлен
+- [x] Для L2 в чек-листе есть пункт про `verify.commands` и про `publish: false`
 
-**Verification:** прогон на `ybg-briefs`; проверка `worker.yaml`; `crontab -l` не изменился
+**Результат:** `references/accept-checklist.md` — 9 секций cobus, адаптированных к контракту дома: каждая
+клетка = проверяемое условие + место взгляда (файл/команда), включая добавки §2.7: компиляция
+fuzzy-расписания в точный триггер, invocation limit (`ticksPerDay`), «что обнуляет контекст между
+прогонами» (свежая сессия, память только через spine), AYCE «один открытый артефакт», осознанный выбор
+модели + связь с `dailyCap`, kill-switch; блок L2-only: `verify.commands`, политика попыток,
+`publish: false` на старте, hooks-правила с JSON-проверкой. Скилл `looping-accept` (стадия 6):
+предусловие — перепроверка бара `verify.mjs --last` (красный → отказ от приёмки с показом условий),
+проход секций с вердиктом и evidence на каждую клетку, явное принятие («ок»/«да»), мутация ровно
+одного поля `status: accepted`, печать строки триггера + честная проверка «crontab пуст». Хвост:
+цепочка кончается — человек ставит триггер руками; постоянная поверхность — `looping-ops`.
+Попутный фикс scaffold: склеенные строки в рендере `loop-budget.md` (обрезка без перевода строки).
 
-**Dependencies:** Task 10 · **Files:** `skills/looping-accept/SKILL.md`, `references/accept-checklist.md` · **Scope:** M
+**Verification:** живой прогон на `ybg-briefs`: бар GREEN 5/5 → чек-лист пройден секциями (таблица
+вердиктов предъявлена владельцу), красных нет, явное «ok» 2026-09-14 → `worker.yaml` diff ровно
+`status: draft → accepted`, `crontab -l` — 0 вхождений looping. `validate-pack.mjs` зелёный (skills 6/7)
+
+**Dependencies:** Task 10 · **Files:** `skills/looping-accept/SKILL.md`, `references/accept-checklist.md`,
+`scripts/scaffold.mjs` (бюджет-фикс) · **Scope:** M
 
 ---
 
 ## Checkpoint D: L1 рождён
-- [ ] `--dump-config` показывает пиннинги
-- [ ] Ручной `run.sh` даёт Brief + envelope + запись в run-log
-- [ ] `verify.mjs` зелёный; негативные проверки краснеют
-- [ ] `accept` пройден, `status: accepted`, триггер не поставлен
-- [ ] Ревью с человеком перед Phase 4
+- [x] `--dump-config` показывает пиннинги (Task 9: все литералы, включая маршрут llm-pi-ai)
+- [x] Ручной `run.sh` даёт Brief + envelope + запись в run-log (Task 9-10, три живых тика)
+- [x] `verify.mjs` зелёный; негативные проверки краснеют (Task 10: состояния A/B/C)
+- [x] `accept` пройден, `status: accepted`, триггер не поставлен (Task 11, «ok» владельца)
+- [x] Ревью с человеком перед Phase 4 (явное «ok» на приёмке + продолжение к Task 12)
 
 ---
 

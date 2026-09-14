@@ -123,8 +123,8 @@ async function main() {
   await out('loop-run-log.md', runLog);
 
   const budget = (await readTemplate(COBUS('loop-budget.md.template')))
-    .replace(/<!--[\s\S]*?-->[\s\S]*$/, '')
-    + `## Limits — ${w.id}\n\n`
+    .replace(/<!--[\s\S]*?-->[\s\S]*$/, '\n')
+    + `\n## Limits — ${w.id}\n\n`
     + `| Loop | Max runs/day | Max tokens/day | Max sub-agent spawns/run |\n`
     + `|------|--------------|----------------|--------------------------|\n`
     + `| ${w.id} tick | ${w.budget.ticksPerDay} | ${w.budget.dailyCap} | 0 (L1) |\n\n`
