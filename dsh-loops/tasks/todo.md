@@ -282,7 +282,7 @@ notes), ревью владельцем — «ok» 2026-09-14. L2 сухой: о
 
 ## Phase 3: L1 — рождение воркера
 
-### [ ] Task 9: `scripts/scaffold.mjs` (L1) + скилл `looping-scaffold`
+### [x] Task 9: `scripts/scaffold.mjs` (L1) + скилл `looping-scaffold`
 
 **Description:** Из дома со спекой: профиль (`package.json` с bundles), `profile.patch.yml` (пиннинг
 `tools`/`approval`/`sandbox-policy`/`permission`/`skill-filesystem`/`session-persistence-jsonl`/`storage-json` +
@@ -291,16 +291,36 @@ disable-строки; строка `permission` обязательна — пр�
 печать строк триггеров (cron с маркером `# looping:<id>`, launchd `com.looping.<id>`).
 
 **Acceptance criteria:**
-- [ ] Повторный запуск идемпотентен и НЕ трогает `post-run.sh`
-- [ ] Патч содержит `settings: disabled: true` + `agent-default-model` из `worker.yaml.models` (+ провайдерскую строку для pi-ai); живой тик подтверждает выбранную модель в `runs/<ts>.json`
-- [ ] `LAUNCH --dump-config` (прямая инвокация, не шим) показывает наши литеральные значения (tools/approval/sandbox/skills/sessions/storages/default-model)
-- [ ] `run.sh` работает из cron-подобного окружения (урезанный PATH) — проверено `env -i`
-- [ ] Строки триггеров напечатаны, но НИЧЕГО не установлено
+- [x] Повторный запуск идемпотентен и НЕ трогает `post-run.sh`
+- [x] Патч содержит `settings: disabled: true` + `agent-default-model` из `worker.yaml.models` (+ провайдерскую строку для pi-ai); живой тик подтверждает выбранную модель в `runs/<ts>.json`
+- [x] `LAUNCH --dump-config` (прямая инвокация, не шим) показывает наши литеральные значения (tools/approval/sandbox/skills/sessions/storages/default-model)
+- [x] `run.sh` работает из cron-подобного окружения (урезанный PATH) — проверено `env -i`
+- [x] Строки триггеров напечатаны, но НИЧЕГО не установлено
 
-**Verification:** прогон на `ybg-briefs`; diff до/после повторного прогона; `env -i bash run.sh` даёт Brief
+**Результат:** `scripts/scaffold.mjs` (L1, идемпотентный; отказы: L2-дом → Tasks 14-17, status accepted,
+нет worker.yaml), два новых шаблона: `maker-skill.md.tpl` (процедура тика: контракт из worker.yaml+spec.md,
+источник, Brief в stdout по-русски, spine) и `provider-row.llm-pi-ai.yml.tpl`. Скилл `looping-scaffold`
+(стадия 4): запуск скрипта → dump-config проверка литералов → строки триггеров человеку. **Решение pi-ai
+(проба по чекауту `packages/llm/llm-pi-ai/src/config.ts`):** при maker на pi-ai маршруте патч несёт строку
+`llm-pi-ai` с `providers: {zai: {reasoning: low}}` — `settings: disabled` запечатывает пользовательский
+слой, без строки маршрут не регистрируется; `zai` — каталогный маршрут (креды через `ctx.credentials`),
+`reasoning` — провайдерский ключ уровня (не `reasoningEfforts`); контракт обновлён в worker-schema.md.
+Spine: STATE/run-log/budget из cobus-templates + loop-constraints.md из worker.yaml. Профиль-стаб
+`~/.dsh/profiles/<id>/package.json` создаётся один раз. Находки живого тика: (1) модель продублировала
+Brief файлом в `briefs/` помимо stdout — в allowlist, допустимо; (2) **bd не открывает `.beads/` из-под
+sandbox (запрет LOCK) — тик работал с read-only копией базы во временной директории** (кандидат в
+улучшение скилла maker'а: прописать приём копирования явно).
+
+**Verification:** живой прогон на `ybg-briefs`: скаффолд → все файлы; повторный прогон — контрольные
+суммы byte-identical, `post-run.sh` не тронут; `--dump-config` прямой инвокацией — все литералы на месте
+(tools native, approval never, sandbox workspace-write+cwd, skills root home/skills, sessions/storages,
+agent-default-model zai/glm-5.3-flash, **маршрут llm-pi-ai zai reasoning: low**); `env -i HOME=…
+PATH=/usr/bin:/bin bash run.sh` → exit 0, русский Brief (16 ready-айтемов + саммари), envelope
+`runs/<ts>.json` с парой модели, spine обновлён (~12k токенов). Триггер напечатан, не установлен.
+`validate-pack.mjs` зелёный (skills 4/7, templates 6)
 
 **Dependencies:** Task 8 · **Files:** `scripts/scaffold.mjs`, `skills/looping-scaffold/SKILL.md`,
-`templates/maker-skill.md.tpl` · **Scope:** M
+`templates/maker-skill.md.tpl`, `templates/provider-row.llm-pi-ai.yml.tpl`, `references/worker-schema.md` · **Scope:** M
 
 ---
 

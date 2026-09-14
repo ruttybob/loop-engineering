@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+/**
+ * scaffold.mjs — materialize an L1 worker from its home (SPEC §2.4-§2.5, Task 9).
+ *
+ * Usage: node scaffold.mjs <home>
+ *
+ * Renders from templates/: profile.patch.yml (+ provider row when the maker
+ * rides a pi-ai route), run.sh, the maker skill, the spine from
+ * cobus-templates, loop-constraints.md. Creates the dsh profile stub if
+ * absent. Prints the trigger lines — installs NOTHING (the human installs
+ * triggers, §2.3).
+ *
+ * Idempotent: a re-run renders identical bytes for every generated file and
+ * never touches post-run.sh (user-owned) or an existing profile package.json.
+ *
+ * Refuses: L2 homes (L2 scaffold arrives with Tasks 14-17), status accepted
+ * (a production worker changes through its spec and a re-test, not a
+ * re-scaffold), a missing/invalid worker.yaml.
+ */
+import { readFile, writeFile, mkdir, chmod, access } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const PACK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TPL = (name) => path.join(PACK, 'templates', name);
+const COBUS = (name) => path.join(PACK, 'cobus-templates', name);
+
+/** pi-ai catalog routes v1 — composition must register them (settings sealed). */
+const PI_AI_ROUTES = new Set(['zai']);
+
+const fail = (msg) => {
+  console.error(`ERROR: ${msg}`);
+  process.exit(1);
+};
+
+async function exists(p) {
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readTemplate(file) {
+  return readFile(file, 'utf8');
+}
+
+function render(tpl, values) {
+  const out = tpl.replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    if (!(k in values)) throw new Error(`no value for placeholder {{${k}}}`);
+    return String(values[k]);
+  });
+  if (out.includes('{{')) throw new Error('unrendered placeholder survives');
+  return out;
+}
+
+async function main() {
+  const home = path.resolve(process.argv[2] ?? fail('usage: scaffold.mjs <home>'));
+  const workerFile = path.join(home, 'worker.yaml');
+  if (!(await exists(workerFile))) fail(`no worker.yaml in ${home} — run the spec stage first`);
+
+  const w = parse(await readFile(workerFile, 'utf8'));
+  if (!w || w.autonomy !== 'L1') {
+    fail(`autonomy "${w?.autonomy}" — the L2 scaffold arrives with Tasks 14-17; this is L1-only`);
+  }
+  if (w.status === 'accepted') {
+    fail('status accepted — a production worker changes through its spec and a re-test, not a re-scaffold');
+  }
+  if (!/^[a-z][a-z0-9-]*$/.test(w.id ?? '')) fail('worker.yaml: id missing or invalid');
+
+  const values = {
+    id: w.id,
+    mode: w.mode,
+    autonomy: w.autonomy,
+    source_type: w.source.type,
+    source_repo: w.source.config.repo,
+    trigger_type: w.trigger.type,
+    trigger_spec: w.trigger.spec,
+    maker_provider: w.models.maker.provider,
+    maker_model: w.models.maker.model,
+    budget_ticks_per_day: w.budget.ticksPerDay,
+    budget_daily_cap: w.budget.dailyCap,
+    created_at: w.createdAt,
+    dsh_repo: w.dshRepo ?? path.join(process.env.HOME, 'pets/harnesses-ai/ya-ow/deepseek-harness'),
+    path: '$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+    directive:
+      `Follow the ${w.id} skill (its SKILL.md is in this session's skill roots): ` +
+      'produce the Brief and print it to stdout; update STATE.md and ' +
+      'loop-run-log.md as the skill instructs.',
+  };
+
+  const out = async (rel, content, mode) => {
+    const file = path.join(home, rel);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, content);
+    if (mode) await chmod(file, mode);
+    console.log(`rendered ${rel}`);
+  };
+
+  // 1. Composition patch: base rows + pi-ai provider row for a pi-ai maker.
+  let patch = render(await readTemplate(TPL('profile.patch.yml.tpl')), values);
+  if (PI_AI_ROUTES.has(w.models.maker.provider)) {
+    patch += '\n' + render(await readTemplate(TPL('provider-row.llm-pi-ai.yml.tpl')), values);
+  }
+  await out('profile.patch.yml', patch);
+
+  // 2. run.sh (executable), maker skill.
+  await out('run.sh', render(await readTemplate(TPL('run.sh.tpl')), values), 0o755);
+  await out(
+    path.join('skills', w.id, 'SKILL.md'),
+    render(await readTemplate(TPL('maker-skill.md.tpl')), values)
+  );
+
+  // 3. Spine from cobus-templates.
+  const state = (await readTemplate(COBUS('STATE.md.template')))
+    .replaceAll('{{PROJECT_NAME}}', w.id);
+  await out('STATE.md', state);
+
+  const runLog = (await readTemplate(COBUS('loop-run-log.md.template')))
+    .replaceAll('YOUR_PROJECT', w.id);
+  await out('loop-run-log.md', runLog);
+
+  const budget = (await readTemplate(COBUS('loop-budget.md.template')))
+    .replace(/<!--[\s\S]*?-->[\s\S]*$/, '')
+    + `## Limits — ${w.id}\n\n`
+    + `| Loop | Max runs/day | Max tokens/day | Max sub-agent spawns/run |\n`
+    + `|------|--------------|----------------|--------------------------|\n`
+    + `| ${w.id} tick | ${w.budget.ticksPerDay} | ${w.budget.dailyCap} | 0 (L1) |\n\n`
+    + `## On budget exceed\n\n1. Set \`paused: true\` in worker.yaml (run.sh short-circuits)\n`
+    + `2. Append the event to loop-run-log.md\n\n`
+    + `## Kill switch\n\n- \`paused: true\` in worker.yaml; resume only after the human clears it\n`;
+  await out('loop-budget.md', budget);
+
+  await out('loop-constraints.md',
+    `# Constraints — ${w.id}\n\n`
+    + `- Autonomy: L1 report-only — reads the source, writes only this home.\n`
+    + `- Sink: ${w.sink.paths.join(', ')} (plus the spine files).\n`
+    + `- Budget: ${w.budget.ticksPerDay} ticks/day, ${w.budget.dailyCap} tokens/day.\n`
+    + `- Trigger (${w.trigger.type}): installed and removed by the human only.\n`
+    + `- Source: ${w.source.type} at ${w.source.config.repo} — read-only.\n`);
+
+  // 4. Directories; post-run.sh stub only when absent (never overwritten).
+  for (const d of ['briefs', 'runs', 'sessions', 'storages']) {
+    await mkdir(path.join(home, d), { recursive: true });
+  }
+  const postRun = path.join(home, 'post-run.sh');
+  if (!(await exists(postRun))) {
+    await writeFile(postRun,
+      '#!/usr/bin/env bash\n# post-run.sh — user-owned hook; the scaffold never overwrites this file.\nexit 0\n');
+    await chmod(postRun, 0o755);
+    console.log('created post-run.sh (stub, user-owned from here)');
+  } else {
+    console.log('post-run.sh exists — left untouched');
+  }
+
+  // 5. dsh profile stub (~/.dsh/profiles/<id>/package.json) — never overwritten.
+  const profileDir = path.join(process.env.HOME, '.dsh/profiles', w.id);
+  const pkgFile = path.join(profileDir, 'package.json');
+  if (!(await exists(pkgFile))) {
+    await mkdir(profileDir, { recursive: true });
+    await writeFile(pkgFile, JSON.stringify({
+      name: `dsh-profile-${w.id}`,
+      private: true,
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
+    }, null, 2) + '\n');
+    console.log(`created profile stub ~/.dsh/profiles/${w.id}/package.json`);
+  } else {
+    console.log(`profile ~/.dsh/profiles/${w.id} exists — left untouched`);
+  }
+
+  // 6. Trigger lines — printed, never installed (§2.3: triggers are human hands).
+  console.log('\nTrigger lines (install by hand, nothing was installed):');
+  if (w.trigger.type === 'cron') {
+    console.log(`  crontab -e   # add: ${w.trigger.spec}`);
+  } else {
+    console.log(`  launchd label: com.looping.${w.id} (plist: ~/Library/LaunchAgents/com.looping.${w.id}.plist)`);
+  }
+  console.log(`\nnext: node dsh-loops/scripts/verify.mjs ${home}   # one tick + the §2.6 bar`);
+}
+
+main().catch((err) => fail(err.message));

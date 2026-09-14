@@ -11,8 +11,11 @@
   (проверяется протоколом Task 4 и далее `validate-pack.mjs`, Task 5).
 - Подстановка — простая замена всех вхождений; условной логики в шаблонах нет: L1- и L2-наборы
   файлов разные, поэтому «L1 не получает L2-полей и L2-файлов» обеспечивается самим набором шаблонов.
-- L1-набор (этот тикет): `templates/worker.yaml.tpl`, `templates/profile.patch.yml.tpl`,
-  `templates/run.sh.tpl`, `templates/gitignore.tpl` — ровно четыре.
+- L1-набор: `templates/worker.yaml.tpl`, `templates/profile.patch.yml.tpl`,
+  `templates/run.sh.tpl`, `templates/gitignore.tpl` — базовые четыре; Task 9 добавил
+  `templates/maker-skill.md.tpl` (скилл maker'а в доме) и
+  `templates/provider-row.llm-pi-ai.yml.tpl` (строка pi-ai-маршрута, добавляется в патч,
+  когда maker едет по pi-ai маршруту).
 - L2-шаблоны добавляются позже: `profile.verify.patch.yml.tpl` + провайдерская строка верификатора
   (Task 15), `hooks.json.tpl` (Task 16), `publish.sh.tpl` (Task 17), `verifier-skill.md.tpl` (Task 15),
   L2-ветки `worker.yaml`/`gitignore` (Task 14).
@@ -91,6 +94,7 @@ behavior-bearing ключи. Полные наборы ключей — из Con
 | `storage-json` | `root` | `!!js process.cwd() + '/storages'` |
 | `settings` | — (`disabled: true`) | герметизация: иначе пользовательский `settings.yaml` перебивает патч и пиннинг модели молча игнорируется (проба №12) |
 | `agent-default-model` | `provider`, `model` | пара из `worker.yaml.models.maker`; другого селектора модели не существует |
+| `llm-pi-ai` (только при maker на pi-ai маршруте) | `providers.<route>.reasoning` | регистрирует маршрут в композиции (`settings: disabled` запечатал пользовательский слой) + пиннинг `low`; детали — раздел ниже |
 | `tool-subagent-control`, `tool-subagent-list-agents`, `tool-subagent`, `tool-subagent-fork`, `tool-workflow`, `tool-goal`, `tool-ralph`, `tool-web` | — (`disabled: true`) | воркер — не оркестратор (проба №5) |
 | `plan-mode` | — (`disabled: true`) | убирает тул `exit_plan_mode` (решение владельца 2026-09-14); `job_*` (строка `tool-jobs`) оставлены |
 
@@ -99,10 +103,33 @@ behavior-bearing ключи. Полные наборы ключей — из Con
 - машинно-резолвящиеся ключи `skill-filesystem` (`dshHome`, `agentsHome`, `bundledSkillDir`, `watch*`)
   — их schema-дефолты равны base-поведению (base-строка без config), а литеральные пути сломали бы
   переносимость патча между машинами;
-- провайдерские строки `llm-*` — L1 не пиннит `reasoningEffort`: с `settings: disabled` действует
-  schema-дефолт строки провайдера (детерминированно в рамках версии чекаута). Пиннинг усилия и
-  pi-ai-профили верификатора — осознанные решения Task 9/15 с пробой полного набора ключей строки;
+- провайдерские строки `llm-*` — см. отдельный раздел «Строка `llm-pi-ai` в L1-рендере»
+  ниже: решение Task 9 заменило «не пинним ничего» на явную строку pi-ai-маршрута
+  с `reasoning: low` для maker'а на pi-ai;
 - `system-prompt` — роль живёт в воркерском скилле (§2.5).
+
+## Строка `llm-pi-ai` в L1-рендере (решение Task 9, проба по чекауту)
+
+Когда `models.maker.provider` — pi-ai маршрут (v1: `zai`), патч обязан нести строку
+`llm-pi-ai` с маршрутом: `settings: disabled` запечатывает пользовательский слой, и без
+строки маршрут не регистрируется — `agent-default-model` указывает в пустоту. Рендер:
+`provider-row.llm-pi-ai.yml.tpl` → `providers: {zai: {reasoning: low}}`.
+
+- Полный набор ключей профиля строки — `packages/llm/llm-pi-ai/src/config.ts` (чекаут):
+  `apiKeyEnv`, `displayName`, `api`, `baseURL`, `models`, `modelOverrides`, `compat`,
+  `defaultContextWindow/MaxTokens/Input`, `headers`, **`reasoning`** (уровень размышлений
+  pi-ai; не путать с `reasoningEfforts` — каталожное поле модели), `thinkingBudgets`,
+  `cacheRetention`, `transport`, `timeoutMs`, `websocketConnectTimeoutMs`,
+  `streamIdleTimeoutMs`, `maxRequestImageBytes`, `requestImagePixelBudget/MaxBytes`,
+  `retryPolicy`.
+- `zai` — **каталогный** маршрут: профиль в живом `settings.yaml` задаёт только `models`
+  (кастомизация), без `apiKeyEnv`/`baseURL`/`api`; креды резолвит каталог через
+  `ctx.credentials`. Пустой профиль = каталог как есть.
+- Пиннинг `reasoning: low`: уровень валиден для zai-семейства (low/high/max у flash,
+  `off` отсутствует); маршрут без уровня `low` обязан убрать пиннинг при рендере.
+  Для L1-брифов `low` достаточно и дёшево.
+- Креды zai под cron-окружением: живой тик `env -i` прошёл (Task 9), финальное
+  подтверждение — первый реальный cron-тик (Checkpoint E), как и в пробе №13.
 
 ## Карта плейсхолдеров (для скаффолда, Task 9)
 
