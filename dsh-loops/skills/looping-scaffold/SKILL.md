@@ -1,11 +1,11 @@
 ---
 name: looping-scaffold
-description: Stage 4 of the looping pipeline — render the L1 worker from its home via scaffold.mjs (composition patch, run.sh, maker skill, spine, profile stub) and verify the composition with --dump-config. Invoked by the looping-spec tail with a home path, or explicitly as /looping-scaffold.
+description: Stage 4 of the looping pipeline — render the worker from its home via scaffold.mjs (composition patch, run.sh, maker skill, spine, profile stub; for L2 also the worktree inside the home) and verify the composition with --dump-config. Invoked by the looping-spec tail with a home path, or explicitly as /looping-scaffold.
 ---
 
 # looping-scaffold
 
-You turn a speced home into a runnable L1 worker. Everything mechanical is
+You turn a speced home into a runnable worker. Everything mechanical is
 done by the scaffold script; you run it, then prove the composition loads.
 
 Precondition: the home holds `worker.yaml` (status draft) + `spec.md`
@@ -14,9 +14,11 @@ spec stage.
 
 ## Step 1 — refuse before rendering
 
-The script itself refuses (L2 home — L2 scaffold arrives with later tasks;
-status accepted — a production worker changes through its spec, not a
-re-scaffold). Read the refusal to the user verbatim; never work around it.
+The script itself refuses (L3 autonomy; an L2 home without `verify.commands`
+or without `isolation {mode: worktree, baseBranch}` — it names what is
+missing; a stale worktree directory; status accepted — a production worker
+changes through its spec, not a re-scaffold). Read the refusal to the user
+verbatim; never work around it.
 
 ## Step 2 — run the scaffold
 
@@ -27,8 +29,10 @@ node dsh-loops/scripts/scaffold.mjs <home>
 It renders `profile.patch.yml` (+ the pi-ai provider row when the maker
 rides a pi-ai route — settings are sealed, so the composition owns the
 route set), `run.sh`, the maker skill, the spine, creates the profile stub
-and prints the trigger lines. It installs nothing and never touches
-`post-run.sh`.
+and prints the trigger lines. For L2 it also creates the worktree inside
+the home (branch `looping/<id>` at `isolation.baseBranch`) before any
+render; a re-run leaves a registered worktree untouched and never resets
+its branch. It installs nothing and never touches `post-run.sh`.
 
 Done when: the script exits 0 and every rendered file is listed.
 

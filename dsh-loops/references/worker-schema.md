@@ -17,8 +17,9 @@
   `templates/provider-row.llm-pi-ai.yml.tpl` (строка pi-ai-маршрута, добавляется в патч,
   когда maker едет по pi-ai маршруту).
 - L2-шаблоны добавляются позже: `profile.verify.patch.yml.tpl` + провайдерская строка верификатора
-  (Task 15), `hooks.json.tpl` (Task 16), `publish.sh.tpl` (Task 17), `verifier-skill.md.tpl` (Task 15),
-  L2-ветки `worker.yaml`/`gitignore` (Task 14).
+  (Task 15), `hooks.json.tpl` (Task 16), `publish.sh.tpl` (Task 17), `verifier-skill.md.tpl` (Task 15).
+  Task 14 открыл L2-путь скаффолда: рендерится тот же набор, что для L1 (конверт `run.sh` несёт
+  `{{autonomy}}`), плюс создаётся worktree (раздел «Worktree» ниже).
 - `!!js`-идиомы (`process.cwd() + '…'`) вычисляются overlay-парсером и делают патч машинонезависимым;
   работают только при прямой инвокации CLI (§2.4). Живая проверка композиции — тик Task 9.
 
@@ -76,6 +77,20 @@
 `loop-budget.md`, `loop-constraints.md`) ∪ `runs/` ∪ `run.log` ∪ (L2) `verdicts/` и `worktree/`.
 Spine — константа контракта дома, а не конфиг воркера: его нельзя «отменить» через `sink.paths`.
 Проверяет `verify.mjs` (Task 10): запись вне объединения = красный тик.
+
+## Worktree (L2; Task 14)
+
+- Скаффолд создаёт worktree **до рендеров** (отказ не оставляет полурихотованный дом):
+  `git -C <source.config.repo> worktree add -B looping/<id> <home>/worktree <isolation.baseBranch>` (§2.9).
+- Идемпотентность: зарегистрированный worktree → skip («left untouched»), ветка **не сбрасывается** —
+  в ней улики эскалации (§2.4); `-B` выполняется только при создании. Каталог есть, но не
+  зарегистрирован → отказ с командой восстановления (`git worktree remove --force`).
+- Отказы L2 до любой записи: нет `verify.commands` (§2.10), `isolation.mode ≠ worktree`, нет
+  `isolation.baseBranch` (§2.9), целевое репо не существует.
+- L1: worktree не создаётся, `.gitignore` дома не трогается вовсе (его рендерит стадия spec;
+  строка `worktree/` в общем шаблоне для L1 безвредна — каталога нет).
+- Регистрация сверяется по real path (`realpath(<home>)`): git регистрирует физические пути,
+  а tmp-каталоги macOS лежат за симлинком `/var` → `/private/var`.
 
 ## Строки `profile.patch.yml` (L1-рендер)
 
@@ -143,5 +158,6 @@ behavior-bearing ключи. Полные наборы ключей — из Con
 ## Файлы дома, не входящие в Task 4
 
 `spec.md`, `notes.md` (стадии interview/spec), `skills/<id>/SKILL.md` + spine из cobus-шаблонов и
-`post-run.sh`-заглушка (Task 9), L2-файлы (Task 14–17). Коммитится/игнорируется — по списку §2.2;
-`.gitignore` дома (шаблон `gitignore.tpl`) — ровно семь строк игнора из §2.2.
+`post-run.sh`-заглушка (Task 9), `worktree/` (Task 14), L2-файлы верификатора/публикации (Task 15–17).
+Коммитится/игнорируется — по списку §2.2; `.gitignore` дома (шаблон `gitignore.tpl`) — ровно семь строк
+игнора из §2.2, рендерит его стадия spec.

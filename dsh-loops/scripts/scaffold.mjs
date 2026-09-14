@@ -1,23 +1,28 @@
 #!/usr/bin/env node
 /**
- * scaffold.mjs — materialize an L1 worker from its home (SPEC §2.4-§2.5, Task 9).
+ * scaffold.mjs — materialize a worker from its home (SPEC §2.4-§2.5, §2.9; Tasks 9, 14).
  *
  * Usage: node scaffold.mjs <home>
  *
  * Renders from templates/: profile.patch.yml (+ provider row when the maker
  * rides a pi-ai route), run.sh, the maker skill, the spine from
  * cobus-templates, loop-constraints.md. Creates the dsh profile stub if
- * absent. Prints the trigger lines — installs NOTHING (the human installs
+ * absent. For L2 also creates the worktree inside the home (branch
+ * looping/<id> at isolation.baseBranch) — once, never reset on re-runs.
+ * Prints the trigger lines — installs NOTHING (the human installs
  * triggers, §2.3).
  *
  * Idempotent: a re-run renders identical bytes for every generated file and
- * never touches post-run.sh (user-owned) or an existing profile package.json.
+ * never touches post-run.sh (user-owned), an existing profile package.json,
+ * or a registered worktree (its branch holds escalation evidence, §2.4).
  *
- * Refuses: L2 homes (L2 scaffold arrives with Tasks 14-17), status accepted
- * (a production worker changes through its spec and a re-test, not a
- * re-scaffold), a missing/invalid worker.yaml.
+ * Refuses: L3 autonomy (§2.1), L2 without verify.commands (§2.10), L2 without
+ * isolation {mode: worktree, baseBranch} (§2.9), a stale worktree directory,
+ * status accepted (a production worker changes through its spec and a re-test,
+ * not a re-scaffold), a missing/invalid worker.yaml.
  */
-import { readFile, writeFile, mkdir, chmod, access } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod, access, realpath } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -47,6 +52,15 @@ async function readTemplate(file) {
   return readFile(file, 'utf8');
 }
 
+/** git helper — rejects with git's stderr so refusal messages stay verbatim. */
+const git = (args) =>
+  new Promise((resolve, reject) => {
+    execFile('git', args, { encoding: 'utf8' }, (err, _stdout, stderr) => {
+      if (err) reject(new Error(`git ${args.join(' ')}: ${(stderr || err.message).trim()}`));
+      else resolve(_stdout.trim());
+    });
+  });
+
 function render(tpl, values) {
   const out = tpl.replace(/\{\{(\w+)\}\}/g, (_, k) => {
     if (!(k in values)) throw new Error(`no value for placeholder {{${k}}}`);
@@ -62,13 +76,49 @@ async function main() {
   if (!(await exists(workerFile))) fail(`no worker.yaml in ${home} — run the spec stage first`);
 
   const w = parse(await readFile(workerFile, 'utf8'));
-  if (!w || w.autonomy !== 'L1') {
-    fail(`autonomy "${w?.autonomy}" — the L2 scaffold arrives with Tasks 14-17; this is L1-only`);
+  if (w.autonomy !== 'L1' && w.autonomy !== 'L2') {
+    fail(`autonomy "${w.autonomy}" — v1 generates L1/L2 only; L3 and effector forms are an explicit refusal (§2.1)`);
+  }
+  const isL2 = w.autonomy === 'L2';
+  if (isL2) {
+    if (!Array.isArray(w.verify?.commands) || w.verify.commands.length === 0
+      || !w.verify.commands.every((c) => typeof c === 'string' && c.trim())) {
+      fail('L2 requires verify.commands (>= 1) — no objective signal, no worker (§2.10)');
+    }
+    if (w.isolation?.mode !== 'worktree') {
+      fail(`L2 requires isolation.mode: worktree (got "${w.isolation?.mode ?? 'none'}") — a single sandbox workspaceRoot must cover home + worktree (§2.9)`);
+    }
+    if (typeof w.isolation.baseBranch !== 'string' || !w.isolation.baseBranch.trim()) {
+      fail('L2 requires isolation.baseBranch — the base branch is protected from pushes (§2.9)');
+    }
   }
   if (w.status === 'accepted') {
     fail('status accepted — a production worker changes through its spec and a re-test, not a re-scaffold');
   }
   if (!/^[a-z][a-z0-9-]*$/.test(w.id ?? '')) fail('worker.yaml: id missing or invalid');
+
+  // 0. L2 isolation: the worktree inside the home (§2.9) — before any render,
+  //    so a refusal leaves the home untouched. Created once; a re-scaffold
+  //    never resets the branch (escalation evidence lives there, §2.4).
+  if (isL2) {
+    const repo = w.source.config.repo;
+    if (typeof repo !== 'string' || !(await exists(repo))) {
+      fail(`source.config.repo "${repo}" does not exist — the worktree needs the target repo`);
+    }
+    const wt = path.join(home, 'worktree');
+    const wtKey = path.join(await realpath(home), 'worktree'); // git registers real paths
+    const registered = (await git(['-C', repo, 'worktree', 'list', '--porcelain']))
+      .split('\n')
+      .some((l) => l === `worktree ${wtKey}`);
+    if (registered) {
+      console.log('worktree exists — left untouched (a re-scaffold never resets the branch)');
+    } else if (await exists(wt)) {
+      fail(`worktree path ${wt} exists but is not registered — stale; recover with 'git -C ${repo} worktree remove --force ${wt}' (or delete the directory), then re-run`);
+    } else {
+      await git(['-C', repo, 'worktree', 'add', '-B', `looping/${w.id}`, wt, w.isolation.baseBranch]);
+      console.log(`created worktree ${wt} (branch looping/${w.id} at ${w.isolation.baseBranch})`);
+    }
+  }
 
   const values = {
     id: w.id,

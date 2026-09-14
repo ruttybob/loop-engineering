@@ -472,21 +472,42 @@ no-op, чужая запись в том же имени = названный к
 
 ## Phase 5: L2 — пишущий воркер
 
-### [ ] Task 14: worktree + `isolation` в скаффолде
+### [x] Task 14: worktree + `isolation` в скаффолде
 
 **Description:** Для L2: `git worktree add -B looping/<id> <home>/worktree <baseBranch>`, запись `worktree/` в
 `.gitignore` дома, отказ при отсутствии `isolation`; для L1 ничего не создаётся.
 
 **Acceptance criteria:**
-- [ ] Worktree создан внутри дома; `git worktree list` в целевом репо его показывает
-- [ ] `git status` целевого репо остаётся чистым (работает `.gitignore`)
-- [ ] L2 без `isolation.mode: worktree` → отказ
-- [ ] L1-скаффолд не создаёт ни каталога, ни записи в ignore
+- [x] Worktree создан внутри дома; `git worktree list` в целевом репо его показывает
+- [x] `git status` целевого репо остаётся чистым (работает `.gitignore`)
+- [x] L2 без `isolation.mode: worktree` → отказ
+- [x] L1-скаффолд не создаёт ни каталога, ни записи в ignore
 
-**Verification:** прогон на `ybg`; `git status --porcelain` пуст; `git worktree list`
+**Результат:** `scripts/scaffold.mjs` открыл L2-путь: отказы до любой записи (L3 по §2.1; L2 без
+`verify.commands` §2.10; `isolation.mode ≠ worktree` / нет `baseBranch` §2.9; целевое репо не существует;
+stale-worktree каталог → отказ с командой восстановления; accepted — как раньше). Worktree создаётся
+ДО рендеров: `git -C <repo> worktree add -B looping/<id> <home>/worktree <baseBranch>`; повторный
+прогон на зарегистрированном worktree → skip, ветка НЕ сбрасывается (улики эскалации §2.4), `-B`
+только при создании. Регистрация сверяется по real path (`realpath(home)`) — git регистрирует
+физические пути (tmp macOS за симлинком `/var`). Попутно: конверт `run.sh.tpl` получил `{{autonomy}}`
+(было захардкожено `"autonomy": "L1"` — врало бы для L2), `.gitignore` скаффолд не трогает вовсе
+(его рендерит стадия spec; `templates/gitignore.tpl` правок не потребовал — строка `worktree/` была
+со Task 4). Новый `scripts/scaffold.test.mjs` (7 кейсов). Контракт — в `worker-schema.md` (раздел
+«Worktree (L2; Task 14)»); скилл `looping-scaffold` переписал шаги отказов и worktree. Живой тест-дом
+`~/pets/ybg/.loops/ybg-l2-probe/` (кровать для Tasks 15–19, `publish: false`, baseBranch main) +
+стаб профиля `~/.dsh/profiles/ybg-l2-probe/`.
 
-**Dependencies:** Task 13 · **Files:** `scripts/scaffold.mjs`, `templates/gitignore.tpl`,
-`references/worker-schema.md` · **Scope:** M
+**Verification:** RED 5/7 → GREEN 7/7 (`node dsh-loops/scripts/scaffold.test.mjs`: создание/регистрация
+worktree, идемпотентность без сброса ветки, отказы isolation/verify.commands, L1 без каталога и правок
+ignore, L3-отказ, stale-отказ; фикстуры — синтетические git-репо в tmp, HOME подменён). Живой прогон на
+`ybg`: скаффолд → worktree `.loops/ybg-l2-probe/worktree` (HEAD 1753357 = main, ветка
+`looping/ybg-l2-probe`), `git worktree list --porcelain` показывает, `git status --porcelain` до/после
+идентичен (diff пуст), `-uall` — 0 путей worktree; re-run → «left untouched», exit 0; живой негатив
+(L2-дом без verify/isolation) → exit 1, дом не тронут. Гейты: `validate-pack` 7/7 + 12/12 +
+`validate:registry` зелёные
+
+**Dependencies:** Task 13 · **Files:** `scripts/scaffold.mjs`, `scripts/scaffold.test.mjs`,
+`templates/run.sh.tpl`, `skills/looping-scaffold/SKILL.md`, `references/worker-schema.md` · **Scope:** M
 
 ---
 

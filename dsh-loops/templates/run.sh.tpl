@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run.sh — one L1 tick of worker {{id}}. Generated from templates/run.sh.tpl by
+# run.sh — one tick of worker {{id}}. Generated from templates/run.sh.tpl by
 # the looping scaffold; user customizations belong in post-run.sh (it survives
 # re-scaffolds). Self-sufficient: no dependencies on the looping pack.
 set -euo pipefail
@@ -37,7 +37,7 @@ end="$(date +%s)"
 cat > "runs/$ts.json" <<EOF
 {
   "id": "{{id}}",
-  "autonomy": "L1",
+  "autonomy": "{{autonomy}}",
   "ts": "$ts",
   "exitCode": $rc,
   "durationSec": $((end - start)),
