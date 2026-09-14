@@ -103,19 +103,34 @@ Task 9); keyring-аутентификация gh и `git push --dry-run` про�
 
 ## Phase 1: Субстрат
 
-### [ ] Task 4: Контракт дома и схема `worker.yaml` + базовые шаблоны
+### [x] Task 4: Контракт дома и схема `worker.yaml` + базовые шаблоны
 
 **Description:** Формализовать `worker.yaml` (все поля v1: id, mode, autonomy, source, trigger, sink, artifacts[],
 budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, status, paused, createdAt) и написать
 базовые шаблоны рендера для L1: `worker.yaml.tpl`, `gitignore.tpl`, `run.sh.tpl`, `profile.patch.yml.tpl`.
 
 **Acceptance criteria:**
-- [ ] Схема покрывает §2.2 спеки; у каждого поля указан тип, обязательность и дефолт
-- [ ] Каждый шаблон рендерится подстановкой без остатка плейсхолдеров
-- [ ] L1-воркер не получает L2-полей и L2-файлов
-- [ ] В `profile.patch.yml.tpl` переписаны ВСЕ ключи переопределяемых строк (replace-семантика)
+- [x] Схема покрывает §2.2 спеки; у каждого поля указан тип, обязательность и дефолт
+- [x] Каждый шаблон рендерится подстановкой без остатка плейсхолдеров
+- [x] L1-воркер не получает L2-полей и L2-файлов
+- [x] В `profile.patch.yml.tpl` переписаны ВСЕ ключи переопределяемых строк (replace-семантика)
 
-**Verification:** ручной рендер шаблонов во временный каталог + `node -e "..."` парсинг YAML; сверка с §2.5 спеки
+**Результат:** `references/worker-schema.md` формализует все поля v1 (общие + L2-only отдельно:
+`verify`, `isolation`, `publish`, `retries`, `models.verifier` — L1-рендер их не содержит), дефолты
+моделей по §2.5, allowlist записи тика (sink ∪ spine ∪ runs/run.log) и карту плейсхолдеров для Task 9.
+Четыре L1-шаблона: строка `permission` несёт свой пресет `looping` + `defaultPreset` (проба №10),
+`settings: disabled: true` + `agent-default-model` (проба №12), disable-набор 8 тулов + `plan-mode`
+(решение владельца), корни sessions/storages/skills — `!!js process.cwd()`-идиомы (машинонезависимость,
+проба №2). Сознательные не-рестейты зафиксированы в схеме: машинные ключи `skill-filesystem`
+(`dshHome`/`agentsHome`/`watch*` — schema-дефолты == base) и провайдерские строки `llm-*` (пиннинг
+усилия — решение Task 9/15 с пробой ключей). Сверка строк патча с §2.5 — в протоколе рендера (набор
+строк точный, 18 для L1).
+
+**Verification:** протокол с ожиданиями зафиксирован до написания шаблонов (RED 0/6), после — GREEN
+58/58: рендер подстановкой во временный каталог, парсинг YAML (`yaml` из devDeps корня), точный
+набор ключей worker.yaml (L2-поля отсутствуют), точный набор 18 строк патча + полнота ключей каждой
+строки, 7 строк игнора, `bash -n` рендера run.sh; `npm run validate:registry` зелёный. Ключи строк
+сверены по чекауту `0.1.5-rc.2` (`packages/bundle/base/cordis.patch.yml`, Config-схемы плагинов)
 
 **Dependencies:** Task 1, Task 2 · **Files:** `references/worker-schema.md`, `templates/worker.yaml.tpl`,
 `templates/gitignore.tpl`, `templates/run.sh.tpl`, `templates/profile.patch.yml.tpl` · **Scope:** M
