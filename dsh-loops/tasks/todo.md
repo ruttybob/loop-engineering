@@ -147,6 +147,7 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 **Acceptance criteria:**
 - [ ] Не задаёт вопросов, ответ на которые есть в репозитории
 - [ ] `notes.md` содержит: цель, источник, что считается результатом тика, кому адресован Brief, ограничения
+- [ ] Спрашивает модели maker/verifier, предлагая дефолты из спеки (§2.5)
 - [ ] Критерий завершения: исполнитель заполнит спеку без единого дополнительного вопроса
 
 **Verification:** прогон на кейсе `ybg-briefs`; исполнитель (я) проверяет `notes.md` на полноту заполнения спеки
@@ -192,7 +193,8 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 
 **Acceptance criteria:**
 - [ ] Повторный запуск идемпотентен и НЕ трогает `post-run.sh`
-- [ ] `dsh --profile <id> --dump-config` показывает наши значения (tools/approval/sandbox/skills/sessions/storages)
+- [ ] Патч содержит `settings: disabled: true` + `agent-default-model` из `worker.yaml.models` (+ провайдерскую строку для pi-ai); живой тик подтверждает выбранную модель в `runs/<ts>.json`
+- [ ] `LAUNCH --dump-config` (прямая инвокация, не шим) показывает наши литеральные значения (tools/approval/sandbox/skills/sessions/storages/default-model)
 - [ ] `run.sh` работает из cron-подобного окружения (урезанный PATH) — проверено `env -i`
 - [ ] Строки триггеров напечатаны, но НИЧЕГО не установлено
 

@@ -175,6 +175,18 @@ LAUNCH() { "$DSH_REPO/node_modules/.bin/tsx" "$DSH_REPO/apps/cli/src/bin.ts" "$@
 `!!js` в overlay-патче вычисляется (проба №2), поэтому `process.cwd()`-идиомы переносимы между машинами;
 `--dump-config` вычисленные значения не показывает — их проверяет живой прогон.
 
+**Модели по умолчанию (v1)** — значения `worker.yaml.models`, подтверждены владельцем:
+
+| Роль | Маршрут + модель | Почему |
+|---|---|---|
+| L1 (брифы, триаж) | `deepseek-official / deepseek-v4-flash` | по описанию каталога: «fast, efficient, economical; routine or parallel tasks» |
+| L2 maker (правка кода) | `deepseek-official / deepseek-v4-pro` | «stronger agentic coding, difficult reasoning; complex or quality-critical tasks at higher cost» |
+| L2 verifier | `zai / glm-5.3` | **другая семья**, не DeepSeek: разные семьи не делят слепые пятна (§2.10) |
+
+Verifier на pi-ai-маршруте означает, что его профиль провайдера переписывается в `profile.verify.patch.yml`:
+при `settings: disabled` маршруты `zai`/`yadro`/`openrouter` больше не приходят из пользовательского
+`settings.yaml` (проба №13).
+
 ### 2.6 Артефакты тика и бар теста
 
 - **Артефакты** объявлены в спеке/`worker.yaml`: `artifacts: [{name, path, format, required}]`. Пишет их воркер;
