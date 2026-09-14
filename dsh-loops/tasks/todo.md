@@ -239,29 +239,44 @@ effector-постинга в mattermost продемонстрирован); `va
 
 ---
 
-### [ ] Task 8: скилл `looping-spec` + материализация дома
+### [x] Task 8: скилл `looping-spec` + материализация дома
 
 **Description:** Превращает `notes.md` в `spec.md` + `worker.yaml` + дом: каталог по режиму
 (`~/loops/<id>/` или `<repo>/.loops/<id>/`), `.gitignore`, проверка занятости id по `~/.dsh/profiles/`.
 Для L2 требует `isolation` и `verify.commands` — иначе отказ.
 
 **Acceptance criteria:**
-- [ ] Дом создан в правильном режиме; `worker.yaml` валиден по схеме Task 4
-- [ ] `.gitignore` для local-режима игнорирует `worktree/`, `briefs/`, `verdicts/`, `runs/`, `run.log`, `sessions/`, `storages/`
-- [ ] Занятый id → отказ с указанием конфликтующего профиля
-- [ ] L2 без `verify.commands`/`isolation` → отказ с причиной
+- [x] Дом создан в правильном режиме; `worker.yaml` валиден по схеме Task 4
+- [x] `.gitignore` для local-режима игнорирует `worktree/`, `briefs/`, `verdicts/`, `runs/`, `run.log`, `sessions/`, `storages/`
+- [x] Занятый id → отказ с указанием конфликтующего профиля
+- [x] L2 без `verify.commands`/`isolation` → отказ с причиной
 
-**Verification:** прогон на двух кейсах (L1 `ybg-briefs`; L2 — сухой, без скаффолда); парсинг `worker.yaml` через `yaml`
+**Результат:** `skills/looping-spec/SKILL.md` — стадия 3, предусловие: просмотренные человеком notes
+(иначе → к `looping-interview`). Шаг 1 — три жёстких отказа ДО записи: занятый id (по
+`~/.dsh/profiles/`, с именем конфликтующего профиля), уже материализованный дом (`worker.yaml`
+на месте — изменения идут через правку спеки и повторный тест, не через re-spec), L2 без
+`verify.commands`/`isolation` (с названием недостающего, §2.9–§2.10). Шаг 2 — дом по режиму +
+рендер `worker.yaml` (`templates/worker.yaml.tpl`, все значения из notes, L1 без L2-полей,
+`dshRepo` — машиносвязка, env `DSH_REPO` перебивает) и `.gitignore` (verbatim). Шаг 3 — `spec.md`
+на русском из notes без новых решений (нет значения → назад в интервью). Шаг 4 — парсинг YAML и
+сверка с контрактом Task 4. Хвост: артефакт-дом → гейт ревью spec.md человеком → `looping-scaffold`.
+
+**Verification:** живой прогон L1 `ybg-briefs`: id свободен (профили default/headless/web),
+`~/pets/ybg/.loops/ybg-briefs/` материализован (`worker.yaml` рендером без остатка `{{`,
+парсинг `yaml`, все проверки схемы зелёные — 0 L2-полей; `.gitignore` verbatim; `spec.md` из
+notes), ревью владельцем — «ok» 2026-09-14. L2 сухой: отказ без скаффолда — notes без
+`verify.commands`/`isolation` → «не генерируется» с причиной; занятый id (`web`) → отказ с
+именем профиля. `validate-pack.mjs` зелёный (skills 3/7)
 
 **Dependencies:** Task 7 · **Files:** `skills/looping-spec/SKILL.md` · **Scope:** S
 
 ---
 
 ## Checkpoint C: Авторинг
-- [ ] Цепочка router → interview → spec пройдена на кейсе `ybg-briefs`
-- [ ] Дом содержит валидный `worker.yaml`, `spec.md`, `.gitignore`, `notes.md`
-- [ ] Человек прочитал спеку и подтвердил
-- [ ] Ревью с человеком перед Phase 3
+- [x] Цепочка router → interview → spec пройдена на кейсе `ybg-briefs` (живьём, Task 6-8)
+- [x] Дом содержит валидный `worker.yaml`, `spec.md`, `.gitignore`, `notes.md` (валидация схемой Task 4)
+- [x] Человек прочитал спеку и подтвердил («ok», 2026-09-14)
+- [x] Ревью с человеком перед Phase 3 (тот же явный «ok go next» на продолжение к Task 9)
 
 ---
 
