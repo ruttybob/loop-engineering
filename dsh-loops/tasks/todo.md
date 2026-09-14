@@ -653,21 +653,45 @@ publish.sh.tpl теперь существует), scaffold 10/10, deny-push 20/
 
 ---
 
-### [ ] Task 18: `verify.mjs` L2-бар + L2-ветки test/accept
+### [x] Task 18: `verify.mjs` L2-бар + L2-ветки test/accept
 
 **Description:** L2-условия §2.6: `verify.commands` exit 0, вердикт `pass`, main tree целевого репо не изменился
 (`git status` до/после), при `publish: false` — ноль пушей и PR, при `publish: true` — ровно один открытый PR.
 
 **Acceptance criteria:**
-- [ ] Проверка чистоты main tree ловит искусственную запись в репо
-- [ ] Проверка «ноль PR при publish:false» краснеет, если PR существует
-- [ ] `looping-test` и `looping-accept` содержат L2-ветки (verify.commands, попытки, publish, hooks)
-- [ ] Отчёт печатает evidence по каждому условию
+- [x] Проверка чистоты main tree ловит искусственную запись в репо
+- [x] Проверка «ноль PR при publish:false» краснеет, если PR существует
+- [x] `looping-test` и `looping-accept` содержат L2-ветки (verify.commands, попытки, publish, hooks)
+- [x] Отчёт печатает evidence по каждому условию
 
-**Verification:** три состояния (dry green, dry red, published) на `ybg`
+**Результат:** `verify.mjs` открыл L2-бар (9 условий): базовые пять L1 + вердикт pass (no-op тик —
+отдельная зелёная строка), verify.commands по evidence-таблице вердикт-файла (все exitCode 0),
+main tree по базлайну `runs/.maintree-before-<ts>` (записывает run.sh до цикла → и `--last` умеет
+диффить; **строки самого дома исключаются** из обоих статусов — local-режим кладёт дом внутрь репо,
+записи тика у себя дома не нарушение §2.9; нет базлайна = RED), публикационный гейт (ls-remote +
+`gh pr list` за seam `GH_BIN`; gh недоступен = RED fail-closed). Allowlist L2 += `verdicts/`,
+`worktree/`. `run.sh.l2.tpl` пишет базлайн. `looping-test` — L2-ветка (4 условия, попытки в отчёте,
+no-op, gh-unavailable=RED); `looping-accept` — L2-блок чек-листа с конкретикой (evidence-таблица,
+поведение попыток/карантин/infra, hooks JSON+deny в обе стороны, publish-состояние живьём; вклю­чение
+publish = смена автономии → ретест и новая приёмка). **Находки живого прогона:** (1) критерий main
+tree строг — ловит и параллельные правки владельца в живом репо (fail-closed, лечится повторным
+verify в тихое окно); (2) операционное правило: не ре-скаффолдить между тиком и verify (mtime-окно
+накроет рендер — бар честно краснеет на «stray»).
 
-**Dependencies:** Task 17 · **Files:** `scripts/verify.mjs`, `skills/looping-test/SKILL.md`,
-`skills/looping-accept/SKILL.md` · **Scope:** M
+**Verification:** RED→GREEN `scripts/verify-l2.test.mjs` 7/7 (dry green; искусственная запись в
+репо → RED main tree; PR при publish:false → RED; fail-вердикт и красный evidence → RED; published
+(ветка+1 PR) → GREEN; записи тика внутри дома НЕ переворачивают main tree; нет базлайна → RED).
+Живьём на `ybg-l2-probe`: полный verify с живым тиком → 7/9 GREEN-условий с evidence (вердикт pass,
+evidence с реальными командами `node --check` по айтему maker'а, publish-гейт: ветка на origin, PR
+ровно 1); два красных объяснены и закрыты: (а) mtime-артефакт моего ре-рендера перед тиком (правило
+выше), (б) main tree — **реальные параллельные правки владельца** (дифф базлайна и текущего статуса
+показывает только строки владельца: ui-keyboard, .reticle) — критерий поймал живую запись в main
+tree, что и требуется (unit покрывает искусственный случай). Гейты: validate-pack 7/7+14, 12/12,
+runsh-l2 11/11, publish 3/3, deny-push 20/20, registry
+
+**Dependencies:** Task 17 · **Files:** `scripts/verify.mjs`, `scripts/verify-l2.test.mjs`,
+`templates/run.sh.l2.tpl`, `skills/looping-test/SKILL.md`, `skills/looping-accept/SKILL.md`,
+`references/worker-schema.md` · **Scope:** M
 
 ---
 

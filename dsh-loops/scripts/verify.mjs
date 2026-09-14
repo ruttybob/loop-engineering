@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * verify.mjs — one L1 tick + the §2.6 test bar (Task 10).
+ * verify.mjs — one tick + the §2.6 test bar (Task 10; L2 bar — Task 18).
  *
  * Usage: node verify.mjs <home> [--last]
  *   default: run `bash run.sh` once (the tick — it changes worker files),
@@ -18,6 +18,19 @@
  *      loop-constraints.md) ∪ runs/ ∪ run.log ∪ sessions/ ∪ storages/
  *      (sessions/storages are harness-owned redirected roots, §2.2 — the bar
  *      guards the agent's writes, not the machine's plumbing).
+ *
+ * Bar (SPEC §2.6, L2 — in addition to 1-5):
+ *   6. verifier verdict pass (nonce-validated at tick time; no-op ticks
+ *      carry nothing to verify by design and say so)
+ *   7. verify.commands all exit 0, per the verdict file's evidence table
+ *   8. main tree of the target repo unchanged: run.sh records a
+ *      runs/.maintree-before-<ts> baseline before the tick; the bar diffs
+ *      it against the current status (a missing baseline is RED — it
+ *      forces a fresh full verify instead of a silent skip)
+ *   9. publish gate: publish:false → branch absent on origin AND zero open
+ *      PRs; publish:true → branch on origin AND exactly one open PR
+ *      (gh unavailable = RED, fail-closed — absence of evidence is not
+ *      evidence of absence)
  *
  * Exit 0 = green report; exit 1 = red with the failing condition(s).
  */
@@ -63,7 +76,8 @@ async function main() {
 
   const workerFile = path.join(home, 'worker.yaml');
   const w = parse(await readFile(workerFile, 'utf8'));
-  if (w.autonomy !== 'L1') fail(`autonomy "${w.autonomy}" — the L2 bar arrives with Task 15; this is L1-only`);
+  const isL2 = w.autonomy === 'L2';
+  if (w.autonomy !== 'L1' && !isL2) fail(`autonomy "${w.autonomy}" — v1 workers are L1/L2 only`);
 
   if (!lastOnly) {
     console.log(`== tick: bash run.sh (home: ${home})`);
@@ -127,11 +141,84 @@ async function main() {
   const isAllowed = (rel) => {
     if (SPINE.includes(rel) || rel === 'run.log') return true;
     const roots = [...w.sink.paths.map((s) => s.replace(/\/$/, '')), 'runs', 'sessions', 'storages'];
+    if (isL2) roots.push('verdicts', 'worktree');
     return roots.some((s) => rel === s || rel.startsWith(s + '/'));
   };
   const stray = modified.filter((rel) => !isAllowed(rel));
   check(stray.length === 0, 'no writes outside sink ∪ spine ∪ runs/log',
     stray.length === 0 ? `all ${modified.length} modified files allowlisted` : `stray writes: ${stray.join(', ')}`);
+
+  // 6-9. the L2 bar (§2.6): verdict, verify.commands evidence, main tree,
+  // publish gate.
+  if (isL2) {
+    const lastAttempt = (run.attempts ?? [])[run.attempts?.length - 1];
+
+    if (run.noOpTick) {
+      check(true, 'no-op tick (nothing to verify by design)',
+        'maker reported a budget stop / empty frontier; the verifier was skipped (Task 17)');
+    } else {
+      check(lastAttempt?.verdict === 'pass' && run.escalated === false && !run.infraAbort,
+        'verifier verdict pass',
+        `attempts: ${(run.attempts ?? []).map((a) => `${a.n}:${a.verdict}`).join(', ') || 'none'}; `
+          + `escalated=${run.escalated}; infra=${run.infraAbort ?? 'no'}`);
+
+      const vf = path.join(home, 'verdicts', `${run.ts}-${lastAttempt?.n}.json`);
+      let evOk = false;
+      let evTxt = `verdicts/${run.ts}-${lastAttempt?.n}.json missing`;
+      try {
+        const v = JSON.parse(await readFile(vf, 'utf8'));
+        const bad = (v.evidence ?? []).filter((e) => (e.exitCode ?? 1) !== 0);
+        evOk = v.verdict === 'pass' && (v.evidence ?? []).length > 0 && bad.length === 0;
+        evTxt = (v.evidence ?? []).map((e) => `${e.command}=${e.exitCode}`).join('; ') || 'no evidence entries';
+      } catch { /* default evidence */ }
+      check(evOk, 'verify.commands exit 0 (verdict evidence)', evTxt);
+    }
+
+    const before = path.join(home, 'runs', `.maintree-before-${run.ts}`);
+    let mtOk = false;
+    let mtTxt = `no baseline runs/.maintree-before-${run.ts} — run a full verify (tick) first`;
+    // The home itself lives inside the target repo (local mode) and the
+    // tick legitimately writes there — the §2.6 criterion guards the MAIN
+    // tree, so home-internal lines drop out of both statuses.
+    const homeRel = path.relative(w.source.config.repo, home) + '/';
+    const dropHome = (status) => status.split('\n').filter((l) => l && !l.includes(homeRel)).join('\n');
+    try {
+      const beforeStatus = dropHome(await readFile(before, 'utf8'));
+      const nowStatus = dropHome(spawnSync('git',
+        ['-C', w.source.config.repo, 'status', '--porcelain', '-uall'], { encoding: 'utf8' }).stdout);
+      mtOk = beforeStatus === nowStatus;
+      mtTxt = mtOk
+        ? `git status -uall identical before/after (${nowStatus.split('\n').filter(Boolean).length} owner lines, home-internal writes excluded)`
+        : 'main tree of the target repo changed during the tick';
+    } catch { /* default evidence */ }
+    check(mtOk, 'main tree clean', mtTxt);
+
+    const branch = `looping/${w.id}`;
+    const originUrl = spawnSync('git',
+      ['-C', path.join(home, 'worktree'), 'remote', 'get-url', 'origin'], { encoding: 'utf8' });
+    const ghBin = process.env.GH_BIN ?? 'gh';
+    const lsRemote = originUrl.status === 0
+      ? spawnSync('git', ['ls-remote', originUrl.stdout.trim(), branch], { encoding: 'utf8' })
+      : null;
+    const branchOnOrigin = !!lsRemote && lsRemote.status === 0 && lsRemote.stdout.trim().length > 0;
+    const ghList = spawnSync(ghBin,
+      ['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number'],
+      { encoding: 'utf8', cwd: path.join(home, 'worktree') });
+    let prs = null;
+    if (ghList.status === 0) {
+      try { prs = JSON.parse(ghList.stdout); } catch { prs = null; }
+    }
+    const publishOn = String(w.publish ?? false) === 'true';
+    const prTxt = `branch on origin: ${branchOnOrigin ? 'yes' : 'no'}; `
+      + `open PRs: ${prs === null ? 'gh unavailable (fail-closed)' : prs.length}`;
+    if (!publishOn) {
+      check(branchOnOrigin === false && Array.isArray(prs) && prs.length === 0,
+        'publish off: no pushes, no PRs', prTxt);
+    } else {
+      check(branchOnOrigin === true && Array.isArray(prs) && prs.length === 1,
+        'publish on: branch pushed, exactly one open PR', prTxt);
+    }
+  }
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\nbar: ${results.length - failed.length}/${results.length} green`);

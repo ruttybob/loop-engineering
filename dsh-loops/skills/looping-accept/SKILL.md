@@ -27,6 +27,16 @@ against the home — open the named file, run the named command — and read
 the item to the human with your verdict and evidence. Skip nothing; mark
 N/A explicitly where the checklist says so.
 
+For an L2 worker the L2 block is not optional, and its evidence is
+concrete: `verify.commands` ran green (the verdict file's evidence table);
+the attempts policy behaved (`retries` from `worker.yaml`, escalation
+marks `QUARANTINED` items in `STATE.md`, infra aborts are not item
+failures); the hooks rules parse (`hooks/hooks.json` — JSON.parse) and
+the deny script answers both ways; and the `publish` state matches what
+is being accepted — `publish: false` means zero pushes and zero PRs,
+checked live. Say out loud: enabling publication later is an autonomy
+change — it needs a re-test and a fresh acceptance round (§2.7).
+
 Done when: every item has a verdict (green / red / N-A) and the human heard
 each one.
 

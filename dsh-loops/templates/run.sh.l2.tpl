@@ -61,6 +61,11 @@ printf '%s\n' "$$" > "$lock/pid"
 mkdir -p briefs runs sessions storages verdicts
 ts="$(date -u +%Y%m%dT%H%M%SZ)"
 start="$(date +%s)"
+
+# Main-tree baseline: the §2.6 bar diffs the target repo's status before
+# and after the tick — a write into the main tree is the §2.9 boundary.
+git -C "{{source_repo}}" status --porcelain -uall > "runs/.maintree-before-$ts" 2>>run.log || true
+
 retries={{retries}}
 attempt=1
 pass=false
