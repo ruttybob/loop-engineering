@@ -401,19 +401,33 @@ fuzzy-расписания в точный триггер, invocation limit (`ti
 
 ## Phase 4: Эксплуатация
 
-### [ ] Task 12: `scripts/ctl.mjs` (L1) + скилл `looping-ops`
+### [x] Task 12: `scripts/ctl.mjs` (L1) + скилл `looping-ops`
 
 **Description:** `status [--all]` (скан `cwd/.loops` + `~/loops` + `roots:` из `~/loops/config.yaml`; живая проверка
 профиля и триггера; последний тик из `runs/`), `install` (создать профиль, напечатать команды триггера),
 `pause|resume` (флаг в `worker.yaml`), `remove` (печатает команды, ничего не выполняет).
 
 **Acceptance criteria:**
-- [ ] `status` различает «профиль есть / нет» и «триггер есть / нет» по факту, а не по файлу
-- [ ] `pause` приводит к тому, что `run.sh` выходит 0 без вызова dsh (новая запись в `run.log`/envelope)
-- [ ] `remove` печатает ровно нужные команды и не меняет ФС (diff пуст)
-- [ ] Отсутствие `~/loops/config.yaml` не ломает `status`
+- [x] `status` различает «профиль есть / нет» и «триггер есть / нет» по факту, а не по файлу
+- [x] `pause` приводит к тому, что `run.sh` выходит 0 без вызова dsh (новая запись в `run.log`/envelope)
+- [x] `remove` печатает ровно нужные команды и не меняет ФС (diff пуст)
+- [x] Отсутствие `~/loops/config.yaml` не ломает `status`
 
-**Verification:** живые прогоны на пилоте; diff ФС после `remove`; `ctl.mjs status` из чужого каталога (`cwd` без `.loops`)
+**Результат:** `scripts/ctl.mjs`: status (по умолчанию `cwd/.loops`, `--all` добавляет `~/loops` напрямую —
+глобальные воркеры без `.loops`-обёртки — и `roots:` из конфига; отсутствие конфига = просто нет доп.
+корней), install (профиль-стаб идемпотентно + печать команд триггера), pause/resume (правка `paused:`
+в `worker.yaml`), remove (печать команд: триггер, worktree для L2, профиль, дом — ничего не исполняет).
+Проверки по фактам: профиль = `~/.dsh/profiles/<id>/package.json`; триггер = маркер `# looping:<id>`
+в выводе `crontab -l` (cron) или plist-файл (launchd); последний тик = новейший конверт `runs/`.
+Скилл `looping-ops` — стоячая поверхность (не звено цепочки, без хвоста `Next stage`): строки статуса
+читаются владельцу, всё деструктивное/планируемое — печатью, руками человека.
+
+**Verification:** живые прогоны: `status` из `/tmp` (чужой cwd) — честное «no workers», exit 0; `status`
+из `~/pets/ybg` — строка воркера с фактами (profile: yes; trigger: not installed — проверено по
+`crontab -l`; last tick из конверта `20260914T172102Z exit=0`); `status --all` без `~/loops/` и без
+конфига — не падает; `pause` → `run.sh` exit 0, строка «paused: tick skipped» в `run.log`, конвертов
+не прибавилось (2=2 — вызова dsh не было), `resume` возвращает флаг; `remove` — команды напечатаны,
+diff ФС пустой. `validate-pack.mjs`: **skills 7/7**, templates 6 — L1-цепочка и пак собраны целиком
 
 **Dependencies:** Task 11 · **Files:** `scripts/ctl.mjs`, `skills/looping-ops/SKILL.md` · **Scope:** M
 
