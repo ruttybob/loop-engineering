@@ -67,7 +67,7 @@ user-invoked навыков; каждая стадия вызывается вр
 ├── profile.patch.yml            # композиция maker-сессии
 ├── profile.verify.patch.yml     # композиция verifier-сессии (L2)
 ├── bin/publish.sh               # публикация; запускает run.sh, НЕ агент (L2)
-├── hooks/pre-execute.yaml       # правила запрета команд для агента (L2)
+├── hooks/                       # hooks.json (правила CC-формата) + deny-скрипт (L2)
 ├── skills/<id>/SKILL.md         # процедура maker
 ├── skills/<id>-verifier/SKILL.md# процедура checker (L2)
 ├── run.sh                       # оркестратор тика
@@ -261,6 +261,10 @@ Verifier на pi-ai-маршруте означает, что его профи�
 
 - **Публикует `run.sh`, а не агент.** `bin/publish.sh` вызывается из оркестратора вне sandbox, после зелёного
   вердикта. Агент не имеет ни доступа к скрипту, ни права на `git push` / `gh pr create` (hooks).
+- **Hooks подтверждены пробой №7**: deny в headless блокирует bash-команду до исполнения, модель видит reason.
+  Правила — `hooks/hooks.json` (JSON, формат Claude Code hooks; matcher по имени тулы `bash`, содержимое
+  команды фильтрует deny-скрипт по stdin-пейлоаду). Битый файл правил = тихая деградация до «нет хуков», поэтому
+  тест-бар дополнительно проверяет отсутствие пушей независимо от hooks.
 - **Один открытый артефакт на воркер** (AYCE): ветка `looping/<id>`; если PR открыт — тик доливает коммиты в ту
   же ветку, новый PR не открывается. Открытие PR — только когда открытого нет.
 - **Авто-мержа нет.** PR создаёт или обновляет `publish.sh`, мержит человек.
@@ -325,7 +329,7 @@ dsh-loops/
 │   ├── ctl.mjs                   # status/install/pause/resume/remove
 │   └── validate-pack.mjs         # самопроверка пака
 ├── templates/                    # worker.yaml.tpl, run.sh.tpl, profile.patch.yml.tpl, publish.sh.tpl,
-│                                 # pre-execute.yaml.tpl, verifier-skill.md.tpl, .gitignore.tpl, …
+│                                 # hooks.json.tpl, verifier-skill.md.tpl, .gitignore.tpl, …
 └── references/
     ├── harness-facts.md          # проверенные факты DSH со ссылками на файлы
     ├── adapters.md               # источники/триггеры: v1 + известные будущие
@@ -418,12 +422,20 @@ export async function readWorker(home) {
    `disabled: true` (тот же, что `settings: disabled: true`). Живо: модель видит 13 тулов, отключённых нет.
 6. ✅ **РЕШЕНО.** При `includeDefaultRoots: false` воркер видит только свои `customSkillDirs`; дефолты давали
    57 скиллов (пользовательские + bundled). Ничего нужного не теряется — это и даёт воспроизводимость.
-7. **hooks `tools/pre-execute`**: точный id плагина, формат файла правил (`hooks/pre-execute.yaml`), совместимость
-   с headless, и реально ли правило `deny` останавливает bash-команду.
-8. **Worktree внутри `.loops/<id>/`**: `git worktree add` при вложенности в main worktree, сосуществование с
-   `.gitignore`, корректность `git worktree remove` в `ctl.mjs remove`.
-9. **Сетевой доступ из sandbox**: нужен ли он агенту вообще (по дизайну публикует `run.sh`, а не агент) —
-   проба информационная.
+7. ✅ **РЕШЕНО.** Плагин `@deepseek-ai/dsh-hooks-claude-code`; строка добавляется в патч **только через
+   `insert:`** (иначе молча пропускается); правила — `hooks/hooks.json`, строго JSON (формат Claude Code
+   hooks), matcher — имя тулы `bash`, содержимое команды фильтрует deny-скрипт по stdin-пейлоаду; рабочая
+   deny-форма — `hookSpecificOutput.permissionDecision: deny` (или exit 2); легаси `{"decision":"deny"}`
+   кодек игнорирует. **Deny в headless блокирует bash-команду до исполнения** — §2.11 подтверждена без
+   деградации. Битый файл правил = тихая деградация — `validate-pack.mjs` проверяет парсинг JSON.
+8. ✅ **РЕШЕНО.** Worktree внутри `.loops/<id>/worktree/` работает; домашний `.gitignore` делает его
+   невидимым для `git status -uall` главного репо; `git worktree remove` + `git branch -D` чистые. Fallback
+   в `~/loops/.worktrees` не нужен.
+9. ✅ **РЕШЕНО (информационно).** Сеть из sandbox доступна (`curl` → 200): ограничение песочницы файловое.
+   Публикация вынесена из агента по политике и hooks, не из-за отсутствия сети. Cron-риск снят: `gh`/`node`
+   вне голого PATH (`run.sh` выставляет PATH явно), keyring-аутентификация `gh` и `git push` работает под
+   `env -i`; финальное подтверждение — первый реальный тик (Checkpoint E), fallback — PAT в `.env` дома
+   или launchd.
 10. ✅ **РЕШЕНО.** Дампы с `DSH_TOOLS_MODE=ptc DSH_PERMISSION_MODE=danger-full-access` и без них идентичны —
     env на композицию не влияет. `DSH_TOOLS_MODE` в коде чекаута не существует вовсе; `DSH_PERMISSION_MODE`
     читает только subagent-acp (для дочерних процессов). **Фальсификация в этой пробе:** живой boot с парой
@@ -478,3 +490,8 @@ Hermes; DSH-automations; model-invoked скиллы; публикация пак
 | `DSH_TOOLS_MODE` в коде чекаута не существует; `DSH_PERMISSION_MODE` читает только subagent-acp (дочерние процессы) | проба №10, `packages/subagent/subagent-acp/src/run.ts:49` |
 | `disabled: true` — общий флаг строки патча; восемь выключаемых id перечислены в §9 №5 | `vendor/include/src/index.ts:151`, проба №5 |
 | Полные наборы ключей строк sessions/storages/tools/approval/sandbox/skills/permission/hooks — в `references/harness-facts.md` (Task 2) | проба №4 |
+| Новая строка патча добавляется **только** через `insert:`; строка с неизвестным id без `insert:` молча пропускается | проба №7, `vendor/include/src/index.ts` |
+| `hooks-claude-code`: правила — строго JSON (CC-формат); deny блокирует bash в headless до исполнения; битый файл правил = тихая деградация | проба №7, `packages/hooks/hooks-claude-code/src/index.ts:103-115` |
+| Вложенный worktree (`<repo>/.loops/<id>/worktree/`) работает; домашний `.gitignore` прячет его из `git status -uall`; `git worktree remove` чистый | проба №8 |
+| Сеть из sandbox доступна (ограничение песочницы файловое) | проба №9 |
+| `gh` и `node` вне голого cron-PATH; keyring-аутентификация `gh` и `git push` (osxkeychain) работает под `env -i` | проба cron-риска (Task 3) |

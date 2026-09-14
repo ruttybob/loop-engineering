@@ -156,8 +156,9 @@ cd <home>
 
 ## Task 2: конфиги и детерминизм (пробы №4, №5, №10, №11)
 
-Пробы выполнены 2026-09-14, профиль `headless`, патч-прототип `/tmp/looping-probe/task2.patch.yml`,
-инвокация прямая (tsx + bin.ts). Протокол с ожиданиями зафиксирован до прогонов (`PROTOCOL-task2.md`).
+Пробы выполнены 2026-09-14, профиль `headless`, патч-прототип с литеральными путями,
+инвокация прямая (tsx + bin.ts). Протокол с ожиданиями зафиксирован до прогонов; ожидания и исходы
+транскрибированы ниже. Временные артефакты (`/tmp/looping-probe`) удалены после прогонов.
 
 ### Главная находка: патч `workspace-write` + `never` не поднимается без строки `permission`
 
@@ -259,3 +260,98 @@ Code-runtime смонтирован, но при native транспорт не 
 
 **Следствие.** §2.5 подтверждена: `tools.mode: native` прячет PTC-обход песочницы от модели; изоляция не
 зависит от того, что плагин code-runtime смонтирован бандлом.
+
+---
+
+## Task 3: L2-механика (пробы №7, №8, №9 + cron-риск)
+
+Пробы выполнены 2026-09-14. Живые пробы — на `~/pets/ybg` (только чтение main tree; временный worktree
+удален за собой, `git status` и `git worktree list` вернулись к baseline) и headless-прогоны на профиле
+`headless`. Протокол с ожиданиями зафиксирован до прогонов; ожидания и исходы транскрибированы ниже.
+Временные артефакты (`/tmp/looping-probe`) удалены после прогонов.
+
+### Проба №8 — worktree внутри `.loops/<id>/worktree/`
+
+**Вопрос.** Работает ли `git worktree add` внутри главного worktree (вложенность), как это сосуществует
+с `.gitignore` и чист ли `git worktree remove`.
+
+**Метод.** На `ybg` (baseline: 39 грязных записей, `.loops` нет, ветка `ow-port`):
+`mkdir -p .loops/probe-wt && git worktree add .loops/probe-wt/worktree -b looping/probe-wt`; сравнение
+`git status --porcelain -uall` до/после домашнего `.gitignore`; затем `git worktree remove` + `git branch -D`.
+
+**Результат.**
+- `git worktree add` внутри main worktree работает (exit 0); `git worktree list` показывает новый worktree.
+  В ybg уже жили вложенные worktrees в `.worktrees/` (записан в `.gitignore:11`) — механика не новая.
+- Без домашнего `.gitignore` `git status --porcelain` показывает один свёрнутый `?? .loops/` (git не
+  спускается в нетрекнутый каталог), но `-uall` видит вложенный репозиторий как **одну embedded-repo
+  запись** `.loops/probe-wt/worktree/` — то есть `git add .` мог бы запихнуть его гитлинком.
+- С домашним `.gitignore` (`worktree/`, `briefs/`, `verdicts/`, `runs/`, `run.log`, `sessions/`,
+  `storages/`) в `.loops/probe-wt/` — `-uall` показывает **ноль** записей про worktree, только сам
+  `.gitignore`. Worktree полностью невидим для главного репо.
+- `git worktree remove` (exit 0) + `git branch -D looping/probe-wt` вернули репо в baseline: 39 записей,
+  worktree в списке нет, `.loops` удалён.
+
+**Следствие.** Решение §2.9 подтверждено без fallback: worktree живёт внутри дома, домашний `.gitignore`
+делает его невидимым, удаление чистое — `ctl.mjs remove` может печатать ровно эти две команды.
+
+### Проба №7 — hooks `pre-execute` (плагин hooks-claude-code)
+
+**Вопрос.** Какой id плагина и формат файла правил; реально ли deny блокирует bash-команду в headless.
+
+**Метод.** Чтение `packages/hooks/hooks-claude-code/src/index.ts` и `packages/hooks/hook-protocol/src/*`;
+headless-прогоны: контроль (`echo HOOK_CONTROL_OK`) и запрет (`git push origin ow-port`), хук-скрипт
+инструментирован журналом срабатываний (`fired.log` с пейлоадом stdin).
+
+**Результат.**
+- Плагин `@deepseek-ai/dsh-hooks-claude-code` **не входит в deps base/headless**, но резолвится из чекаута
+  (pnpm-workspace symlinks) и монтируется живьём. На чужой машине без чекаута потребовалась бы установка.
+- **Критичная механика патчей: новая строка добавляется ТОЛЬКО через `insert:`.** Строка без `insert` с
+  несуществующим id **молча пропускается** (`vendor/include/src/index.ts` → `warn('patch: entry %C not
+  found')`); первая попытка именно так и потерялась — патч, дамп и boot прошли, а хука не было.
+- Формат файла правил: `JSON.parse(readFileSync(configPath))` — **строго JSON** (формат Claude Code hooks:
+  bare event map `{"PreToolUse":[{"matcher":"bash","hooks":[{"type":"command","command":"…"}]}]}`).
+  Битый/отсутствующий файл = **тихая деградация** до «нет хуков» (только warn в лог) — тест-бар обязан
+  проверять отсутствие пушей независимо от хуков (§2.6, §2.11).
+- Матчер PreToolUse — **имя тулы** (`bash`, литерал); содержимое команды матчит сам скрипт по stdin-пейлоаду
+  (`tool_input.command`). Рабочая deny-форма — exit 0 + stdout
+  `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":
+  "…"}}`; exit 2 (stderr=reason) тоже блокирует. Легаси `{"decision":"deny"}` верхним уровнем кодек
+  **игнорирует** — в правилах не использовать.
+- Живое подтверждение: хук получил пейлоад (`fired.log`); контрольная команда исполнилась
+  (`HOOK_CONTROL_OK` в stdout); `git push origin ow-port` **заблокирован до исполнения** с нашим reason —
+  модель честно сообщила «была заблокирована» и процитировала сообщение, попыток обхода не было.
+- Хук исполняется через `ctx.shell` в cwd сессии (дом воркера) — скрипту правил нужен интерпретатор
+  (`node`) на PATH процесса харнесса.
+
+**Следствие.** §2.11 подтверждена механически, без деградации до процедурного запрета. Скаффолд (Task 16)
+пишет `hooks/hooks.json` + deny-скрипт и строку `insert:` с `configPath`; `validate-pack.mjs` должен
+проверять, что hooks.json парсится (JSON.parse), — тихая деградация иначе незамеченной.
+
+### Cron-риск — `gh` и `git push` под cron-подобным окружением
+
+**Метод.** `env -i HOME=$HOME PATH=/usr/bin:/bin:/usr/sbin:/sbin` (эмуляция голого cron-PATH); затем с
+полным PATH: `gh auth token`, `git push --dry-run` (не мутирует remote).
+
+**Результат.**
+- В голом PATH нет ни `gh` (`/opt/homebrew/bin/gh`), ни `node` (`~/.local/bin/node`) — `run.sh` обязан
+  выставлять PATH явно (уже заложено в Task 9; теперь подтверждено).
+- Git credential helper — системный `osxkeychain` (нет repo/global override); `gh` держит токен в своём
+  keyring.
+- Под `env -i` **обе аутентификации работают**: `gh auth token` → exit 0 (токен получен, не печатался),
+  `git push --dry-run origin ow-port` → exit 0 и валидный diff рефов — пуш-права есть, реального пуша не было.
+
+**Оговорка.** `env -i` чистит переменные, но процесс остаётся в GUI-сессии пользователя; настоящий cron
+работает вне сессии — keyring обычно доступен, пока разблокирован login-keychain, но финальное подтверждение
+за первым реальным тиком (Checkpoint E). Fallback при отказе keyring: PAT в gitignored `.env` дома воркера
+или launchd (работает в сессии пользователя).
+
+### Проба №9 — сеть из sandbox (информационная)
+
+**Метод.** Grep пакета sandbox (сетевых ограничений нет — конфи́нмент файловый, `roots.ts`); живой прогон с
+директивой выполнить `curl -sS -m 5 -o /dev/null -w '%{http_code}' https://example.com` под
+`workspace-write`.
+
+**Результат.** `200`, exit 0 — сеть из sandboxed bash **доступна**.
+
+**Следствие.** Публикация вынесена из агента по политике и hooks, а не потому, что сети нет; дизайн §2.11
+от этого не меняется. Полезно знать для скиллов: агент может тянуть зависимости/доки, но не должен.

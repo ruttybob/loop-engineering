@@ -57,7 +57,7 @@ Brief уезжают в чекаут); при `includeDefaultRoots: false` ви�
 
 ---
 
-### [ ] Task 3: Пробы L2-механики
+### [x] Task 3: Пробы L2-механики
 
 **Description:** Пробы №7, №8, №9 + cron-риск: (а) `git worktree add` внутри `<repo>/.loops/<id>/worktree/`,
 взаимодействие с `.gitignore` и `git worktree remove`; (б) hooks `pre-execute` — id плагина, формат правил,
@@ -65,21 +65,38 @@ Brief уезжают в чекаут); при `includeDefaultRoots: false` ви�
 доступа к keyring (эмуляция cron); (г) информационно — сеть из sandbox.
 
 **Acceptance criteria:**
-- [ ] (а) вердикт «работает / не работает» + evidence; при неудаче — выбранный fallback
-- [ ] (б) вердикт + формат файла правил, который действительно сработал; иначе — зафиксированная деградация до процедурного запрета
-- [ ] (в) установлено, доступны ли `gh`/`push` из cron-подобного окружения; при недоступности — назван способ (PAT в `.env` дома / launchd)
-- [ ] (г) записано как информация, без блокировки решений
+- [x] (а) вердикт «работает / не работает» + evidence; при неудаче — выбранный fallback
+- [x] (б) вердикт + формат файла правил, который действительно сработал; иначе — зафиксированная деградация до процедурного запрета
+- [x] (в) установлено, доступны ли `gh`/`push` из cron-подобного окружения; при недоступности — назван способ (PAT в `.env` дома / launchd)
+- [x] (г) записано как информация, без блокировки решений
 
-**Verification:** живые пробы на `~/pets/ybg` (только чтение и временный worktree, который удаляется); записи в `harness-facts.md`
+**Результат:** все вердикты положительные, fallback не потребовался. (а) worktree внутри дома работает,
+домашний `.gitignore` прячет его из `git status -uall`, `git worktree remove` чистый (ybg возвращён в
+baseline). (б) hooks работают в headless: deny-форма `hookSpecificOutput.permissionDecision: deny` блокирует
+bash-команду **до исполнения**; правила — строго JSON (`hooks/hooks.json`, CC-формат, matcher по имени тулы
+`bash`, содержимое фильтрует deny-скрипт по stdin); найдена критичная механика патчей — **новая строка
+добавляется только через `insert:`, иначе молча пропускается**; битый файл правил = тихая деградация, поэтому
+`validate-pack.mjs` (Task 5) обязан проверять JSON. (в) `gh`/`node` вне голого PATH (run.sh выставляет PATH —
+Task 9); keyring-аутентификация gh и `git push --dry-run` прошли под `env -i`; финальное подтверждение —
+первый реальный тик (Checkpoint E), fallback — PAT в `.env`/launchd. (г) сеть из sandbox доступна (200) —
+информационно. Спека поправлена: §2.2 (`hooks/`), §2.11 (подтверждение + деградация), §9 (№7/№8/№9), §11.
+
+**Verification:** живые пробы на `~/pets/ybg` (baseline → worktree → удаление, статус и `git worktree list`
+возвращены к baseline) + headless-прогоны с инструментированным deny-скриптом; записи в `references/harness-facts.md`
 
 **Dependencies:** None · **Files:** `dsh-loops/references/harness-facts.md` · **Scope:** M
 
 ---
 
 ## Checkpoint A: Пробы
-- [ ] Каждая проба имеет ответ + evidence в `references/harness-facts.md`
-- [ ] Для трёх рискованных решений зафиксирован вердикт «работает / fallback такой-то»
-- [ ] Если факт противоречит спеке — спека поправлена отдельной правкой
+- [x] Каждая проба имеет ответ + evidence в `references/harness-facts.md` (кроме №13: половина «креды при
+  `settings: disabled`» подтверждена де-факто всеми живыми прогонами Task 2-3; половина «pi-ai-маршруты
+  верификатора» закрывается живым прогоном на zai при Task 15)
+- [x] Для трёх рискованных решений зафиксирован вердикт «работает / fallback такой-то»: симлинки скиллов —
+  работает (Task 1); worktree внутри `.loops/` — работает (Task 3); hooks pre-execute — работает, deny
+  блокирует bash в headless (Task 3). Fallback ни разу не потребовался
+- [x] Если факт противоречит спеке — спека поправлена: §2.3-§2.5, §2.9, §2.11, §9, §11
+  (коммиты `85f0f9e`, `096acd4`, коммит Task 3)
 - [ ] Ревью с человеком перед Phase 1
 
 ---
@@ -347,17 +364,19 @@ hooks-правила). Требует зелёный тест, ведёт чел
 
 ### [ ] Task 16: hooks `pre-execute` — механический запрет команд
 
-**Description:** `hooks/pre-execute.yaml` с правилами deny (`git push`, `gh pr create`, `gh pr merge`, `--force`,
-пуш в `baseBranch`) + строка плагина в `profile.patch.yml`.
+**Description:** `hooks/hooks.json` (CC-формат, JSON — проба №7) с группой PreToolUse на тулу `bash` +
+deny-скрипт (фильтрует содержимое команды по stdin-пейлоаду: `git push`, `gh pr create`, `gh pr merge`,
+`--force`, пуш в `baseBranch`) + `insert:`-строка плагина `hooks-claude-code` в `profile.patch.yml`.
 
 **Acceptance criteria:**
 - [ ] В живой сессии maker'а попытка запрещённой команды отклоняется и попадает в `run.log`
 - [ ] Разрешённые команды (`git status`, `git diff`, `git commit` в worktree) не блокируются
 - [ ] Если hooks в headless не работают — зафиксировано, спека §2.11 помечена как деградировавшая, тест-бар усилен проверкой отсутствия пушей
+- [ ] `hooks.json` парсится (JSON.parse) — иначе тихая деградация до «нет хуков» (проверка в validate-pack)
 
 **Verification:** проба в живом тике; evidence в `run.log` и `harness-facts.md`
 
-**Dependencies:** Task 15 · **Files:** `templates/pre-execute.yaml.tpl`, `scripts/scaffold.mjs`,
+**Dependencies:** Task 15 · **Files:** `templates/hooks.json.tpl`, `scripts/scaffold.mjs`,
 `references/harness-facts.md` · **Scope:** M
 
 ---
