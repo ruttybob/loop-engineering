@@ -139,13 +139,15 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 
 ### [ ] Task 5: `scripts/validate-pack.mjs`
 
-**Description:** Самопроверка пака: валидный frontmatter каждого `SKILL.md` (`name`, `description`,
-`disable-model-invocation: true`), существование всех упомянутых файлов, отсутствие строк `hermes` и
+**Description:** Самопроверка пака: валидный frontmatter каждого `SKILL.md` (`name` совпадает с каталогом,
+`description`, отсутствие `disable-model-invocation` — цепочка model-invoked, §2.7), хвост `Next stage`
+с точным преемником по карте §2.7, существование всех упомянутых файлов, отсутствие строк `hermes` и
 `automation create`, рендер шаблонов без плейсхолдеров, наличие всех семи скиллов пака.
 
 **Acceptance criteria:**
 - [ ] Exit 0 на корректном паке (в том числе когда скиллов ещё не все — проверка не падает ложно)
 - [ ] Exit 1 с указанием файла и причины при нарушении
+- [ ] Скилл без хвоста `Next stage`, с лишним флагом `disable-model-invocation` или с преемником вне карты §2.7 → exit 1
 - [ ] Проверка «нет hermes / automation create» ловит вписанную строку (проверено негативным тестом)
 
 **Verification:** `node dsh-loops/scripts/validate-pack.mjs` → 0; временно испортить frontmatter → 1; временно вписать `hermes` → 1
@@ -169,7 +171,7 @@ budget{}, verify{commands[]}, isolation{mode,baseBranch}, publish, retries, stat
 `jira`/`mattermost`, `beads`-событие, `GH Actions`. Каждый отказ называет причину и ближайшую поддерживаемую форму.
 
 **Acceptance criteria:**
-- [ ] Frontmatter: одна ветка вызова на случай, `disable-model-invocation: true`
+- [ ] Frontmatter: широкие ветки входа у router, узкие описания у стадий; флага `disable-model-invocation` нет; хвост `Next stage` → `looping-interview`
 - [ ] Для каждого поддерживаемого сочетания назван следующий скилл цепочки
 - [ ] Для каждого неподдерживаемого — явный отказ с причиной (не молчание)
 - [ ] Критерий завершения: человек подтвердил ветку, разметка записана
