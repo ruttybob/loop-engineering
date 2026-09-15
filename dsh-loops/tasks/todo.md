@@ -770,6 +770,46 @@ worktree clean, попытки 1/3); `ctl install` — «already in place — le
 
 ---
 
+### [x] Task 22: launchd-триггер — полноценный вариант на выбор при формировании цикла
+
+**Description:** launchd как первоклассный триггер (v1 знал его только номинально): шаблон plist
+(`StartCalendarInterval`, навёрстывание пропущенного при пробуждении — man launchd.plist), рендер в дом,
+`trigger.spec: HH:MM` для launchd, точные команды установки в scaffold/ctl install, семантика выбора
+в стадиях авторинга (cron теряет окно при выключенной машине; launchd догоняет).
+
+**Acceptance criteria:**
+- [x] Скаффолд launchd-дома рендерит валидный plist (метка, час/минута из spec, абсолютный путь run.sh)
+- [x] Невалидный `trigger.spec` для launchd → отказ с форматом
+- [x] scaffold/ctl печатают точные команды установки (cp + launchctl load) — ничего не ставят
+- [x] Стадии router/spec называют выбор cron|launchd с семантикой (окно vs навёрстывание)
+
+**Результат:** `templates/launchd.plist.tpl` (Label `com.looping.<id>`, ProgramArguments
+`bash <home>/run.sh` — абсолютный путь, `StartCalendarInterval` Hour/Minute из spec, логи → `run.log`;
+копия в доме — референс, установку делает человек). Скаффолд: `trigger.spec` для launchd =
+ежедневное `HH:MM` (валидация 00:00–23:59, отказ с форматом), рендер plist'а (L1 и L2), точные
+команды `cp` + `launchctl load` в Trigger lines. ctl install — те же команды. Router проговаривает
+семантику выбора (cron — только живое окно; launchd — навёрстывает при пробуждении, сворачивая
+пропуски в один прогон; советует launchd при регулярной недоступности машины в час расписания);
+spec-стадия пишет в spec.md время `HH:MM` и свойство навёрстывания. Свойство сверен дословно с
+`man launchd.plist` (StartInterval при сне мимо — не используем). Плейсхолдеры `{{home_abs}}`,
+`{{trigger_hour}}`, `{{trigger_minute}}` в allowlist и карте схемы. Попутно: фикс флейка
+`runsh-l2.test.mjs` (envelope-хелпер брал «ровно один» конверт — двухтиковые кейсы при переходе
+секунды краснели; теперь берёт последний).
+
+**Verification:** RED (2)→GREEN `scaffold.test.mjs` 13/13 (+3 launchd-кейса: рендер plist с
+меткой/часом/минутой/абсолютным run.sh + команды установки; плохой spec → отказ с HH:MM; cron-дом —
+ни plist'а, ни launchctl в выводе). Живьём: launchd-дом в /tmp → скаффолд exit 0, **`plutil -lint`
+plist'а → OK**, scaffold и ctl install печатают идентичные точные команды (cp + launchctl load),
+ничего не установлено. Гейты: validate-pack 7/7+15 шаблонов, 12/12, runsh-l2 11/11 (3 прогона
+подряд — стабилен), publish 3/3, verify-l2 7/7, ctl-l2 5/5, deny-push 20/20, registry
+
+**Dependencies:** Task 19 · **Files:** `templates/launchd.plist.tpl`, `scripts/scaffold.mjs`,
+`scripts/ctl.mjs`, `scripts/validate-pack.mjs`, `scripts/runsh-l2.test.mjs` (флейк-фикс),
+`skills/looping-router/SKILL.md`, `skills/looping-spec/SKILL.md`,
+`references/worker-schema.md` · **Scope:** M
+
+---
+
 ## Checkpoint Complete
 - [ ] Все критерии успеха §8 спеки выполнены
 - [ ] `validate-pack.mjs` зелёный, `npm run validate:registry` зелёный

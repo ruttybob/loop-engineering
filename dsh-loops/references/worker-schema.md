@@ -23,7 +23,10 @@
   в слот (условность живёт в скаффолде, не в шаблоне). Task 16 добавил: `hooks.json.tpl` + `deny-push.js.tpl` (рендер в `hooks/`) + `hooks-row.yml.tpl`
   (insert-строка `hooks-claude-code` дописывается в патч maker'а только для L2; верификатор
   наследует её — его вызов несёт оба патча). Остальное — Task 17 (`publish.sh.tpl`). Task 14 открыл L2-путь: worktree
-  (раздел ниже), конверт `run.sh` несёт `{{autonomy}}`.
+  (раздел ниже), конверт `run.sh` несёт `{{autonomy}}`. Task 22 добавил `launchd.plist.tpl`: при
+  `trigger.type: launchd` рендерится `com.looping.<id>.plist` в дом (метка, `StartCalendarInterval`
+  из `HH:MM`, абсолютный `run.sh`, логи → `run.log`); копия в доме — референс, установку
+  (cp + `launchctl load`) делает человек.
 - **Коммиты — привилегия run.sh** (находка Task 16, живьём): метаданные worktree лежат в
   `.git/worktrees/…` основного репо, вне `workspaceRoot` дома — `git commit` из агентной сессии
   отклоняется песочницей (`index.lock` не создаётся). Пуш — hooks-deny. Скаффолд-оркестратор
@@ -44,7 +47,7 @@
 | `source.config` | object | да | `{}` | Структура — адаптера; v1: `repo` (абс. путь к целевому репозиторию/базе beads) |
 | `trigger` | object | да | — | Триггер |
 | `trigger.type` | enum `cron`\|`launchd` | да | — | Отказ: beads-событие, GH Actions (§2.1) |
-| `trigger.spec` | string | да | — | Cron-выражение (строка с маркером `# looping:<id>`) или launchd-интервал (`com.looping.<id>`). Ставит и снимает человек, не станок |
+| `trigger.spec` | string | да | — | Формат зависит от типа: **cron** — cron-выражение с маркером `# looping:<id>`; **launchd** — ежедневное время `HH:MM` (рендерится в `StartCalendarInterval` plist'а `com.looping.<id>`, скаффолд валидирует 00:00–23:59). Ставит и снимает человек, не станок. Семантика: cron теряет окно при выключенной/спящей машине; launchd навёрстывает один раз при пробуждении (man launchd.plist) |
 | `sink` | object | да | — | Куда адресован человеческий выход |
 | `sink.type` | enum `file` | да | `file` | v1 — только файл |
 | `sink.paths` | string[] | да | `["briefs/"]` | Пути Brief-файлов |
@@ -231,6 +234,7 @@ behavior-bearing ключи. Полные наборы ключей — из Con
 | `{{id}}`, `{{mode}}`, `{{autonomy}}`, `{{source_type}}`, `{{source_repo}}`, `{{trigger_type}}`, `{{trigger_spec}}`, `{{maker_provider}}`, `{{maker_model}}`, `{{verifier_provider}}`, `{{verifier_model}}`, `{{retries}}`, `{{isolation_base_branch}}`, `{{budget_ticks_per_day}}`, `{{budget_daily_cap}}`, `{{created_at}}` | поля `worker.yaml` (verifier/retries/isolation — с дефолтами `zai`/`glm-5.3`/`3`/`main`) | см. таблицы выше |
 | `{{dsh_repo}}` | `worker.yaml.dshRepo` ∥ env `DSH_REPO` ∥ дефолт шима | `~/pets/harnesses-ai/ya-ow/deepseek-harness` |
 | `{{path}}` | машиносвязка (install) | `$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` (раскрывается в рантайме bash) |
+| `{{home_abs}}`, `{{trigger_hour}}`, `{{trigger_minute}}` | launchd-plist (Task 22): абсолютный путь дома и время из `trigger.spec` HH:MM | — |
 | `{{directive}}` | директива L1-тика: назвать скилл maker'а, потребовать обновить `STATE.md` и `loop-run-log.md` (§2.4) | — |
 | `{{maker_directive_l2}}`, `{{verifier_directive}}` | директивы L2-тика (L2-шаблоны): picker/verifier роли, worktree, вердикт-файл; `ts`/`attempt`/`nonce`/`diff-base` дописывает run.sh в рантайме | — |
 

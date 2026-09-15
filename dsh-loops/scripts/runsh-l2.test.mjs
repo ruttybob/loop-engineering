@@ -158,9 +158,10 @@ function test(name, fn) {
 }
 
 const envelope = (home) => {
-  const runs = readdirSync(path.join(home, 'runs')).filter((f) => f.endsWith('.json'));
-  assert.equal(runs.length, 1, `expected exactly one envelope, got ${runs.join(', ')}`);
-  return JSON.parse(readFileSync(path.join(home, 'runs', runs[0]), 'utf8'));
+  const runs = readdirSync(path.join(home, 'runs')).filter((f) => f.endsWith('.json')).sort();
+  assert.ok(runs.length >= 1, 'expected at least one envelope, got none');
+  // Multi-tick cases may cross a second boundary: take the latest.
+  return JSON.parse(readFileSync(path.join(home, 'runs', runs[runs.length - 1]), 'utf8'));
 };
 
 test('green path: one attempt, verdict file, local commit, envelope with both models', () => {

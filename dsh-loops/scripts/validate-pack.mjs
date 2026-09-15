@@ -58,6 +58,7 @@ const PLACEHOLDERS = new Set([
   'verifier_provider', 'verifier_model',
   'retries', 'isolation_base_branch',
   'maker_directive_l2', 'verifier_directive',
+  'home_abs', 'trigger_hour', 'trigger_minute',
   'budget_ticks_per_day', 'budget_daily_cap',
   'created_at', 'dsh_repo', 'path', 'directive',
 ]);

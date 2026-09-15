@@ -101,6 +101,19 @@ async function main() {
   }
   if (!/^[a-z][a-z0-9-]*$/.test(w.id ?? '')) fail('worker.yaml: id missing or invalid');
 
+  // launchd trigger: spec is a daily HH:MM (StartCalendarInterval — it
+  // catches up missed firings on wake; cron does not, man launchd.plist).
+  let triggerHour = 0;
+  let triggerMinute = 0;
+  if (w.trigger?.type === 'launchd') {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(w.trigger.spec ?? '').trim());
+    if (!m || +m[1] > 23 || +m[2] > 59) {
+      fail(`trigger.spec "${w.trigger.spec}" for launchd must be HH:MM (daily, StartCalendarInterval)`);
+    }
+    triggerHour = +m[1];
+    triggerMinute = +m[2];
+  }
+
   // 0. L2 isolation: the worktree inside the home (§2.9) — before any render,
   //    so a refusal leaves the home untouched. Created once; a re-scaffold
   //    never resets the branch (escalation evidence lives there, §2.4).
@@ -152,6 +165,9 @@ async function main() {
     verifier_model: w.models?.verifier?.model ?? 'glm-5.3',
     retries: w.retries ?? 3,
     isolation_base_branch: w.isolation?.baseBranch ?? 'main',
+    home_abs: home,
+    trigger_hour: triggerHour,
+    trigger_minute: triggerMinute,
     maker_directive_l2:
       `Follow the ${w.id} skill (its SKILL.md is in this session's skill roots): ` +
       `pick ONE open item, implement it inside worktree/ on branch looping/${w.id}, ` +
@@ -213,6 +229,12 @@ async function main() {
     await out(path.join('hooks', 'deny-push.js'), await readTemplate(TPL('deny-push.js.tpl')), 0o755);
     // Publication: orchestrator-only, run.sh calls it outside the sandbox.
     await out(path.join('bin', 'publish.sh'), render(await readTemplate(TPL('publish.sh.tpl')), values), 0o755);
+  }
+
+  // 2b. launchd trigger: the rendered plist lives in the home as a
+  //     reference; installing it (cp + launchctl load) is human hands.
+  if (w.trigger.type === 'launchd') {
+    await out(`com.looping.${w.id}.plist`, render(await readTemplate(TPL('launchd.plist.tpl')), values));
   }
 
   // 3. Spine from cobus-templates.
@@ -282,7 +304,8 @@ async function main() {
   if (w.trigger.type === 'cron') {
     console.log(`  crontab -e   # add: ${w.trigger.spec}`);
   } else {
-    console.log(`  launchd label: com.looping.${w.id} (plist: ~/Library/LaunchAgents/com.looping.${w.id}.plist)`);
+    console.log(`  cp ${path.join(home, `com.looping.${w.id}.plist`)} ~/Library/LaunchAgents/`);
+    console.log(`  launchctl load ~/Library/LaunchAgents/com.looping.${w.id}.plist   # catches up missed firings on wake`);
   }
   console.log(`\nnext: node dsh-loops/scripts/verify.mjs ${home}   # one tick + the §2.6 bar`);
 }

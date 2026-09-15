@@ -21,6 +21,14 @@ Extract from the user's words:
 | source | `beads`, `git/files` | named tracker or repository the work comes from |
 | trigger | `cron`, `launchd` | "daily / every morning / on a schedule" → cron; macOS agent / interval wording → launchd |
 
+Trigger semantics to state when the user chooses (or asks): **cron fires
+only in the live window** — a machine that is off or asleep at the
+scheduled time simply misses the tick; **launchd (`StartCalendarInterval`)
+catches up**: a missed firing runs once on the next wake, several missed
+windows coalesce into one run (man launchd.plist). If the machine is
+regularly unavailable at the chosen hour, say so and suggest launchd (or
+moving the hour). For launchd the spec is a daily `HH:MM` (e.g. `21:30`).
+
 For every axis the request leaves unset, ask — all missing axes in **one**
 question, citing the supported values. Never guess an axis silently.
 

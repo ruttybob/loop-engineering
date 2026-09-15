@@ -258,6 +258,50 @@ test('same-family maker/verifier models → warning on stderr, exit 0', () => {
   rmSync(repo, { recursive: true, force: true });
 });
 
+test('launchd trigger: scaffold renders a valid plist (label, hour/minute, absolute run.sh)', () => {
+  const repo = makeRepo();
+  const home = makeHome(repo, 'scaffold-l2-launchd', {
+    dshRepo: '/nonexistent',
+    ...L2_EXTRA,
+    trigger: { type: 'launchd', spec: '21:30' },
+  });
+  const { code, stdout } = runScaffold(home);
+  assert.equal(code, 0, `exit ${code}\nstdout: ${stdout}`);
+  const plist = readFileSync(path.join(home, 'com.looping.scaffold-l2-launchd.plist'), 'utf8');
+  assert.match(plist, /<string>com\.looping\.scaffold-l2-launchd<\/string>/);
+  assert.match(plist, /<key>StartCalendarInterval<\/key>/);
+  assert.match(plist, /<integer>21<\/integer>/);
+  assert.match(plist, /<integer>30<\/integer>/);
+  assert.match(plist, new RegExp(`<string>${home}/run.sh</string>`));
+  assert.ok(!plist.includes('{{'), 'unrendered placeholder in the plist');
+  assert.match(stdout, /cp .*plist .*Library\/LaunchAgents/, 'no exact install command printed');
+  assert.match(stdout, /launchctl load/);
+  rmSync(repo, { recursive: true, force: true });
+});
+
+test('launchd trigger with a bad spec → refusal naming the HH:MM format', () => {
+  const repo = makeRepo();
+  const home = makeHome(repo, 'scaffold-l2-launchd-bad', {
+    dshRepo: '/nonexistent',
+    ...L2_EXTRA,
+    trigger: { type: 'launchd', spec: 'каждый вечер' },
+  });
+  const { code, stderr } = runScaffold(home);
+  assert.equal(code, 1);
+  assert.match(stderr, /HH:MM/);
+  rmSync(repo, { recursive: true, force: true });
+});
+
+test('cron trigger: no plist rendered, cron line printed as before', () => {
+  const repo = makeRepo();
+  const home = makeHome(repo, 'scaffold-l2-cron-plain', { dshRepo: '/nonexistent', ...L2_EXTRA });
+  const { code, stdout } = runScaffold(home);
+  assert.equal(code, 0, `exit ${code}\nstdout: ${stdout}`);
+  assert.ok(!existsSync(path.join(home, 'com.looping.scaffold-l2-cron-plain.plist')), 'plist rendered for a cron worker');
+  assert.match(stdout, /crontab -e/);
+  rmSync(repo, { recursive: true, force: true });
+});
+
 let failed = 0;
 for (const { name, fn } of cases) {
   try {

@@ -226,8 +226,8 @@ async function cmdInstall(id) {
   if (w.trigger.type === 'cron') {
     console.log(`  crontab -e   # add: ${w.trigger.spec}`);
   } else {
-    console.log(`  # write ~/Library/LaunchAgents/com.looping.${id}.plist (label com.looping.${id}), then:`);
-    console.log(`  launchctl load ~/Library/LaunchAgents/com.looping.${id}.plist`);
+    console.log(`  cp ${path.join(home, `com.looping.${id}.plist`)} ~/Library/LaunchAgents/`);
+    console.log(`  launchctl load ~/Library/LaunchAgents/com.looping.${id}.plist   # catches up missed firings on wake`);
   }
 }
 

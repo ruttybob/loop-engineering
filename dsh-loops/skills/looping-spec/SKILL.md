@@ -49,8 +49,10 @@ Done when: both files exist in the home and neither contains `{{`.
 `spec.md` in the home, Russian, owner-facing, derived from notes.md only:
 цель; источник (тип, конфиг, что читает тик); результат тика (критерий
 успеха, артефакты); адресат Brief (sink, язык); ограничения (cadence,
-бюджет, запреты); модели; триггер (строка cron с маркером `# looping:<id>`
-или launchd-имя `com.looping.<id>` — ставит человек). No new decisions: if a
+бюджет, запреты); модели; триггер — для cron строка с маркером
+`# looping:<id>`, для launchd ежедневное время `HH:MM` (label
+`com.looping.<id>`; пропущенное при выключенной машине навёрстывается при
+пробуждении — ставит человек). No new decisions: if a
 value is not in notes.md, stop and send the user back to the interview.
 
 Done when: spec.md states every section above.
